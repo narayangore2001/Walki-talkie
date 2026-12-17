@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Fast Walkie-Talkie</title>
+  <!-- Free PeerJS Library -->
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background: #121212;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      user-select: none; /* Prevents text highlighting while holding button */
+    }
+    .card {
+      background: #1e1e1e;
+      padding: 20px;
+      border-radius: 16px;
+      text-align: center;
+      width: 85%;
+      max-width: 360px;
+    }
+    input {
+      width: 90%;
+      padding: 12px;
+      margin: 10px 0;
+      border-radius: 8px;
+      border: none;
+      font-size: 16px;
+      text-align: center;
+    }
+    button.connect-btn {
+      background: #007bff;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 16px;
+      width: 100%;
+    }
+    #pttBtn {
+      margin-top: 25px;
+      width: 200px;
+      height: 200px;
+      border-radius: 50%;
+      border: 6px solid #333;
+      background: #d9534f;
+      color: white;
+      font-size: 22px;
+      font-weight: bold;
+      touch-action: none; /* Critical for Android hold-to-talk */
+    }
+    #pttBtn.talking {
+      background: #28a745;
+      border-color: #1e7e34;
+      transform: scale(0.95);
+    }
+    #status { margin-top: 15px; font-size: 14px; color: #aaa; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>Walkie-Talkie</h2>
+    <p>Your ID: <strong id="myId">Connecting...</strong></p>
+    
+    <input type="text" id="peerIdInput" placeholder="Enter Friend's ID" />
+    <button class="connect-btn" onclick="connectToPeer()">Connect Channel</button>
+    
+    <div id="status">Disconnected</div>
+
+    <button id="pttBtn" disabled>HOLD TO<br>TALK</button>
+  </div>
+
+  <!-- Hidden audio element to play incoming voice -->
+  <audio id="remoteAudio" autoplay></audio>
+
+  <script>
+    const myIdEl = document.getElementById('myId');
+    const statusEl = document.getElementById('status');
+    const pttBtn = document.getElementById('pttBtn');
+    const remoteAudio = document.getElementById('remoteAudio');
+
+    let localStream = null;
+    // Generate a short, easy-to-type 4-digit channel ID
+    const randomId = Math.floor(1000 + Math.random() * 9000).toString();
+    const peer = new Peer(randomId);
+
+    peer.on('open', (id) => {
+      myIdEl.textContent = id;
+    });
+
+    // 1. Get Microphone Access (Muted by default)
+    async function initMic() {
+      if (!localStream) {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Mute immediately so it acts like a walkie-talkie
+        localStream.getAudioTracks()[0].enabled = false;
+      }
+      return localStream;
+    }
+
+    // 2. Answer incoming connections automatically
+    peer.on('call', async (call) => {
+      const stream = await initMic();
+      call.answer(stream);
+      handleCallStream(call);
+    });
+
+    // 3. Initiate connection to friend
+    async function connectToPeer() {
+      const friendId = document.getElementById('peerIdInput').value.trim();
+      if (!friendId) return;
+      statusEl.textContent = 'Connecting...';
+      const stream = await initMic();
+      const call = peer.call(friendId, stream);
+      handleCallStream(call);
+    }
+
+    // 4. Play received audio and enable PTT button
+    function handleCallStream(call) {
+      call.on('stream', (remoteStream) => {
+        remoteAudio.srcObject = remoteStream;
+        statusEl.textContent = 'Connected! Ready to talk.';
+        pttBtn.disabled = false;
+      });
+    }
+
+    // 5. Push-to-Talk Touch Handlers
+    function startTalking(e) {
+      e.preventDefault();
+      if (localStream) {
+        localStream.getAudioTracks()[0].enabled = true;
+        pttBtn.classList.add('talking');
+        pttBtn.innerHTML = 'TALKING...';
+      }
+    }
+
+    function stopTalking(e) {
+      e.preventDefault();
+      if (localStream) {
+        localStream.getAudioTracks()[0].enabled = false;
+        pttBtn.classList.remove('talking');
+        pttBtn.innerHTML = 'HOLD TO<br>TALK';
+      }
+    }
+
+    pttBtn.addEventListener('pointerdown', startTalking);
+    pttBtn.addEventListener('pointerup', stopTalking);
+    pttBtn.addEventListener('pointercancel', stopTalking);
+    pttBtn.addEventListener('pointerleave', stopTalking);
+  </script>
+</body>
+</html>
