@@ -33,11 +33,12 @@
       display: block;
     }
 
-    /* Floating Walkie-Talkie Button (Bottom-Right) */
+    /* Floating Walkie-Talkie Button (Bottom-Center) */
     #fabContainer {
       position: fixed;
-      bottom: 20px;
-      right: 18px;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -152,7 +153,7 @@
   <!-- Your Existing Google Apps Script SKU Price Checker -->
   <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
 
-  <!-- Floating Walkie-Talkie Controls -->
+  <!-- Floating Walkie-Talkie Controls (Bottom-Center) -->
   <div id="fabContainer">
     <div id="statusBadge" onclick="openSetup()">
       <span class="dot" id="statusDot"></span>
