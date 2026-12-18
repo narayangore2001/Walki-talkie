@@ -3,137 +3,209 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Shop Team Walkie-Talkie</title>
+  <title>Shop SKU & Walkie-Talkie</title>
   <!-- PeerJS for Live WebRTC Audio -->
   <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
   <!-- Firebase Compat SDK for Shared Shop Channel Discovery -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
-    body {
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
       font-family: system-ui, sans-serif;
       background: #121212;
-      color: #ffffff;
+      user-select: none;
+    }
+
+    /* Full-screen SKU Price Checker */
+    #skuFrame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+
+    /* Floating Walkie-Talkie Button (Bottom-Right) */
+    #fabContainer {
+      position: fixed;
+      bottom: 20px;
+      right: 18px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      margin: 0;
-      user-select: none;
+      z-index: 9999;
     }
-    .card {
-      background: #1e1e1e;
-      padding: 20px;
-      border-radius: 18px;
-      text-align: center;
-      width: 88%;
-      max-width: 360px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-    }
-    input {
-      width: 90%;
-      padding: 12px;
-      margin: 8px 0;
-      border-radius: 8px;
-      border: none;
-      font-size: 16px;
-      text-align: center;
-      background: #2c2c2c;
+
+    #statusBadge {
+      background: rgba(18, 18, 18, 0.88);
       color: #fff;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 12px;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      pointer-events: auto;
+      cursor: pointer;
     }
-    button.join-btn {
-      background: #007bff;
-      color: white;
-      border: none;
-      padding: 12px;
-      border-radius: 8px;
-      font-size: 16px;
-      font-weight: bold;
-      width: 96%;
-      margin-top: 6px;
-    }
-    #pttBtn {
-      margin-top: 22px;
-      width: 210px;
-      height: 210px;
+    .dot {
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      border: 8px solid #333;
+      background: #ff5252;
+      display: inline-block;
+    }
+    .dot.online { background: #00e676; }
+
+    #pttBtn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 4px solid #ffffff;
       background: #d9534f;
       color: white;
-      font-size: 22px;
+      font-size: 11px;
       font-weight: bold;
+      line-height: 1.1;
+      text-align: center;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
       touch-action: none;
+      cursor: pointer;
     }
+    #pttBtn.ready { background: #d9534f; }
     #pttBtn.talking {
       background: #28a745;
-      border-color: #1e7e34;
-      transform: scale(0.95);
+      border-color: #c8f7c5;
+      transform: scale(0.92);
     }
-    #pttBtn:disabled {
-      background: #555;
-      border-color: #444;
+    #pttBtn.offline {
+      background: #007bff;
     }
-    #status { margin-top: 12px; font-size: 14px; color: #00e676; }
-    #peersList { margin-top: 8px; font-size: 13px; color: #aaa; }
+
+    /* Quick Setup Popup */
+    #setupModal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 10000;
+    }
+    .modal-card {
+      background: #1e1e1e;
+      color: #fff;
+      padding: 20px;
+      border-radius: 16px;
+      width: 86%;
+      max-width: 320px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .modal-card h3 { margin-bottom: 10px; font-size: 18px; }
+    .modal-card input {
+      width: 100%;
+      padding: 10px;
+      margin: 6px 0;
+      border-radius: 8px;
+      border: none;
+      font-size: 15px;
+      background: #2c2c2c;
+      color: #fff;
+      text-align: center;
+    }
+    .modal-card button {
+      width: 100%;
+      padding: 11px;
+      margin-top: 8px;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: bold;
+      color: #fff;
+      background: #007bff;
+    }
+    .modal-card button.close-btn {
+      background: #444;
+      margin-top: 6px;
+    }
+    #onlineList {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #aaa;
+      word-break: break-word;
+    }
   </style>
 </head>
 <body>
 
-  <div class="card">
-    <h2>Shop Walkie-Talkie</h2>
-    
-    <div id="setupBox">
+  <!-- Your Existing Google Apps Script SKU Price Checker -->
+  <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
+
+  <!-- Floating Walkie-Talkie Controls -->
+  <div id="fabContainer">
+    <div id="statusBadge" onclick="openSetup()">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Join Radio</span>
+    </div>
+    <button id="pttBtn" class="offline">TAP TO<br>JOIN</button>
+  </div>
+
+  <!-- Setup Modal -->
+  <div id="setupModal">
+    <div class="modal-card">
+      <h3>Shop Walkie-Talkie</h3>
       <input type="text" id="userName" placeholder="Your Name (e.g. Floor 1)" />
       <input type="text" id="roomName" value="MyShop" placeholder="Channel Name" />
-      <button class="join-btn" onclick="joinShopChannel()">JOIN SHOP CHANNEL</button>
-    </div>
-
-    <div id="activeBox" style="display:none;">
-      <div id="status">Connecting...</div>
-      <div id="peersList">Online in channel: 1</div>
-      <button id="pttBtn" disabled>HOLD TO<br>TALK</button>
+      <button onclick="joinShopChannel()">CONNECT RADIO</button>
+      <button class="close-btn" onclick="closeSetup()">Close</button>
+      <div id="onlineList">Not connected yet</div>
     </div>
   </div>
 
-  <!-- Container where incoming audio streams from each team member are added -->
   <div id="audioContainer"></div>
 
   <script>
-    // Firebase Realtime Database (Singapore region)
     const firebaseConfig = {
       databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
 
-    const statusEl = document.getElementById('status');
-    const peersListEl = document.getElementById('peersList');
     const pttBtn = document.getElementById('pttBtn');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const onlineListEl = document.getElementById('onlineList');
+    const setupModal = document.getElementById('setupModal');
     const audioContainer = document.getElementById('audioContainer');
 
     let localStream = null;
     let peer = null;
     let myPeerId = null;
     let activeCalls = {};
+    let isConnected = false;
     let wakeLock = null;
 
-    // Keep Android screen awake while app is open
+    function openSetup() { setupModal.style.display = 'flex'; }
+    function closeSetup() { setupModal.style.display = 'none'; }
+
     async function keepScreenAwake() {
       try {
         if ('wakeLock' in navigator) {
           wakeLock = await navigator.wakeLock.request('screen');
         }
-      } catch (err) {
-        console.log('Wake lock not supported/allowed:', err);
-      }
+      } catch (err) {}
     }
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') keepScreenAwake();
+      if (document.visibilityState === 'visible' && isConnected) keepScreenAwake();
     });
 
-    // Radio beep sound using Web Audio API
-    function playBeep(freq = 880, duration = 0.08) {
+    function playBeep(freq = 880, duration = 0.06) {
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
         const osc = ctx.createOscillator();
@@ -147,22 +219,23 @@
       } catch (e) {}
     }
 
-    // Join the shared shop channel
     async function joinShopChannel() {
       const name = document.getElementById('userName').value.trim() || 'Staff';
       const room = document.getElementById('roomName').value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'MyShop';
 
-      document.getElementById('setupBox').style.display = 'none';
-      document.getElementById('activeBox').style.display = 'block';
-      statusEl.textContent = 'Requesting microphone...';
-
+      closeSetup();
+      statusText.textContent = 'Connecting...';
       await keepScreenAwake();
 
-      // Get Mic (muted by default)
-      localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      localStream.getAudioTracks()[0].enabled = false;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        localStream.getAudioTracks()[0].enabled = false;
+      } catch (e) {
+        statusText.textContent = 'Mic Blocked';
+        return;
+      }
 
-      // Create PeerJS connection using Google STUN servers
+      if (peer) peer.destroy();
       peer = new Peer({
         config: {
           iceServers: [
@@ -172,7 +245,6 @@
         }
       });
 
-      // Answer incoming calls from other shop phones
       peer.on('call', (call) => {
         call.answer(localStream);
         attachCallAudio(call);
@@ -180,24 +252,25 @@
 
       peer.on('open', (id) => {
         myPeerId = id;
+        isConnected = true;
         const roomRef = db.ref('rooms/' + room);
         const myRef = roomRef.child(id);
 
-        // Register this phone in the shop room & auto-remove if disconnected
         myRef.set({ name: name, joinedAt: Date.now() });
         myRef.onDisconnect().remove();
 
-        statusEl.textContent = 'Live in Channel: ' + room;
-        pttBtn.disabled = false;
+        statusDot.classList.add('online');
+        pttBtn.classList.remove('offline');
+        pttBtn.classList.add('ready');
+        pttBtn.innerHTML = 'HOLD<br>TALK';
 
-        // Listen for all staff currently in the channel
         roomRef.on('value', (snapshot) => {
           const users = snapshot.val() || {};
           const peerIds = Object.keys(users);
           const names = peerIds.map(pid => users[pid].name).join(', ');
-          peersListEl.textContent = `Online (${peerIds.length}): ${names}`;
+          statusText.textContent = `${peerIds.length} online`;
+          onlineListEl.textContent = `Online (${peerIds.length}): ${names}`;
 
-          // Call any new peer we aren't connected to yet
           peerIds.forEach((otherId) => {
             if (otherId !== myPeerId && !activeCalls[otherId]) {
               const call = peer.call(otherId, localStream);
@@ -205,7 +278,6 @@
             }
           });
 
-          // Clean up disconnected peers
           Object.keys(activeCalls).forEach((pid) => {
             if (!users[pid]) {
               activeCalls[pid].close();
@@ -218,7 +290,6 @@
       });
     }
 
-    // Play audio from each connected teammate
     function attachCallAudio(call) {
       activeCalls[call.peer] = call;
       call.on('stream', (remoteStream) => {
@@ -238,26 +309,29 @@
       });
     }
 
-    // Push-to-Talk Touch Controls
     function startTalking(e) {
       e.preventDefault();
-      if (localStream && !pttBtn.disabled) {
+      if (!isConnected) {
+        openSetup();
+        return;
+      }
+      if (localStream) {
         playBeep(900, 0.06);
         localStream.getAudioTracks()[0].enabled = true;
         pttBtn.classList.add('talking');
-        pttBtn.innerHTML = 'TALKING...';
+        pttBtn.innerHTML = 'LIVE...';
       }
     }
 
     function stopTalking(e) {
       e.preventDefault();
-      if (localStream) {
+      if (isConnected && localStream) {
         localStream.getAudioTracks()[0].enabled = false;
         if (pttBtn.classList.contains('talking')) {
           playBeep(600, 0.06);
         }
         pttBtn.classList.remove('talking');
-        pttBtn.innerHTML = 'HOLD TO<br>TALK';
+        pttBtn.innerHTML = 'HOLD<br>TALK';
       }
     }
 
