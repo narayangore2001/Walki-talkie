@@ -162,7 +162,8 @@
       <h3>Shop Walkie-Talkie</h3>
       <input type="text" id="userName" placeholder="Your Name (e.g. Floor 1)" />
       <input type="text" id="roomName" value="MyShop" placeholder="Channel Name" />
-      <button onclick="joinShopChannel()">CONNECT RADIO</button>
+      <button onclick="saveAndJoin()">CONNECT RADIO (15 DAYS)</button>
+      <button class="close-btn" onclick="forgetSession()">Switch / Forget Channel</button>
       <button class="close-btn" onclick="closeSetup()">Close</button>
       <div id="onlineList">Not connected yet</div>
     </div>
@@ -171,11 +172,15 @@
   <div id="audioContainer"></div>
 
   <script>
+    // Firebase Realtime Database (Singapore region)
     const firebaseConfig = {
       databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
+
+    const STORAGE_KEY = 'shopWalkieSession_v1';
+    const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
 
     const pttBtn = document.getElementById('pttBtn');
     const statusDot = document.getElementById('statusDot');
@@ -183,6 +188,8 @@
     const onlineListEl = document.getElementById('onlineList');
     const setupModal = document.getElementById('setupModal');
     const audioContainer = document.getElementById('audioContainer');
+    const userNameInput = document.getElementById('userName');
+    const roomNameInput = document.getElementById('roomName');
 
     let localStream = null;
     let peer = null;
@@ -193,6 +200,41 @@
 
     function openSetup() { setupModal.style.display = 'flex'; }
     function closeSetup() { setupModal.style.display = 'none'; }
+
+    function saveSession(name, room) {
+      const payload = {
+        name: name,
+        room: room,
+        expiresAt: Date.now() + FIFTEEN_DAYS_MS
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    }
+
+    function getSavedSession() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        if (!data.expiresAt || Date.now() > data.expiresAt) {
+          localStorage.removeItem(STORAGE_KEY);
+          return null;
+        }
+        return data;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function forgetSession() {
+      localStorage.removeItem(STORAGE_KEY);
+      if (peer) peer.destroy();
+      isConnected = false;
+      statusDot.classList.remove('online');
+      statusText.textContent = 'Join Radio';
+      pttBtn.className = 'offline';
+      pttBtn.innerHTML = 'TAP TO<br>JOIN';
+      onlineListEl.textContent = 'Session cleared. Enter details to reconnect.';
+    }
 
     async function keepScreenAwake() {
       try {
@@ -219,19 +261,25 @@
       } catch (e) {}
     }
 
-    async function joinShopChannel() {
-      const name = document.getElementById('userName').value.trim() || 'Staff';
-      const room = document.getElementById('roomName').value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'MyShop';
+    function saveAndJoin() {
+      const name = userNameInput.value.trim() || 'Staff';
+      const room = roomNameInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'MyShop';
+      saveSession(name, room);
+      joinShopChannel(name, room);
+    }
 
+    async function joinShopChannel(name, room) {
       closeSetup();
       statusText.textContent = 'Connecting...';
       await keepScreenAwake();
 
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!localStream) {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         localStream.getAudioTracks()[0].enabled = false;
       } catch (e) {
-        statusText.textContent = 'Mic Blocked';
+        statusText.textContent = 'Tap to Enable Mic';
         return;
       }
 
@@ -269,7 +317,7 @@
           const peerIds = Object.keys(users);
           const names = peerIds.map(pid => users[pid].name).join(', ');
           statusText.textContent = `${peerIds.length} online`;
-          onlineListEl.textContent = `Online (${peerIds.length}): ${names}`;
+          onlineListEl.textContent = `Channel: ${room} | Online (${peerIds.length}): ${names}`;
 
           peerIds.forEach((otherId) => {
             if (otherId !== myPeerId && !activeCalls[otherId]) {
@@ -312,7 +360,12 @@
     function startTalking(e) {
       e.preventDefault();
       if (!isConnected) {
-        openSetup();
+        const saved = getSavedSession();
+        if (saved) {
+          joinShopChannel(saved.name, saved.room);
+        } else {
+          openSetup();
+        }
         return;
       }
       if (localStream) {
@@ -339,6 +392,16 @@
     pttBtn.addEventListener('pointerup', stopTalking);
     pttBtn.addEventListener('pointercancel', stopTalking);
     pttBtn.addEventListener('pointerleave', stopTalking);
+
+    // Auto-connect on load if saved within the last 15 days
+    window.addEventListener('load', () => {
+      const saved = getSavedSession();
+      if (saved) {
+        userNameInput.value = saved.name;
+        roomNameInput.value = saved.room;
+        joinShopChannel(saved.name, saved.room);
+      }
+    });
   </script>
 </body>
 </html>
