@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Fast Walkie-Talkie</title>
-  <!-- Free PeerJS Library -->
+  <title>Shop Team Walkie-Talkie</title>
+  <!-- PeerJS for Live WebRTC Audio -->
   <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <!-- Firebase Compat SDK for Shared Shop Channel Discovery -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
     body {
       font-family: system-ui, sans-serif;
@@ -15,128 +18,231 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 100vh;
+      min-height: 100vh;
       margin: 0;
-      user-select: none; /* Prevents text highlighting while holding button */
+      user-select: none;
     }
     .card {
       background: #1e1e1e;
       padding: 20px;
-      border-radius: 16px;
+      border-radius: 18px;
       text-align: center;
-      width: 85%;
+      width: 88%;
       max-width: 360px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
     }
     input {
       width: 90%;
       padding: 12px;
-      margin: 10px 0;
+      margin: 8px 0;
       border-radius: 8px;
       border: none;
       font-size: 16px;
       text-align: center;
+      background: #2c2c2c;
+      color: #fff;
     }
-    button.connect-btn {
+    button.join-btn {
       background: #007bff;
       color: white;
       border: none;
-      padding: 12px 24px;
+      padding: 12px;
       border-radius: 8px;
       font-size: 16px;
-      width: 100%;
+      font-weight: bold;
+      width: 96%;
+      margin-top: 6px;
     }
     #pttBtn {
-      margin-top: 25px;
-      width: 200px;
-      height: 200px;
+      margin-top: 22px;
+      width: 210px;
+      height: 210px;
       border-radius: 50%;
-      border: 6px solid #333;
+      border: 8px solid #333;
       background: #d9534f;
       color: white;
       font-size: 22px;
       font-weight: bold;
-      touch-action: none; /* Critical for Android hold-to-talk */
+      touch-action: none;
     }
     #pttBtn.talking {
       background: #28a745;
       border-color: #1e7e34;
       transform: scale(0.95);
     }
-    #status { margin-top: 15px; font-size: 14px; color: #aaa; }
+    #pttBtn:disabled {
+      background: #555;
+      border-color: #444;
+    }
+    #status { margin-top: 12px; font-size: 14px; color: #00e676; }
+    #peersList { margin-top: 8px; font-size: 13px; color: #aaa; }
   </style>
 </head>
 <body>
 
   <div class="card">
-    <h2>Walkie-Talkie</h2>
-    <p>Your ID: <strong id="myId">Connecting...</strong></p>
+    <h2>Shop Walkie-Talkie</h2>
     
-    <input type="text" id="peerIdInput" placeholder="Enter Friend's ID" />
-    <button class="connect-btn" onclick="connectToPeer()">Connect Channel</button>
-    
-    <div id="status">Disconnected</div>
+    <div id="setupBox">
+      <input type="text" id="userName" placeholder="Your Name (e.g. Floor 1)" />
+      <input type="text" id="roomName" value="MyShop" placeholder="Channel Name" />
+      <button class="join-btn" onclick="joinShopChannel()">JOIN SHOP CHANNEL</button>
+    </div>
 
-    <button id="pttBtn" disabled>HOLD TO<br>TALK</button>
+    <div id="activeBox" style="display:none;">
+      <div id="status">Connecting...</div>
+      <div id="peersList">Online in channel: 1</div>
+      <button id="pttBtn" disabled>HOLD TO<br>TALK</button>
+    </div>
   </div>
 
-  <!-- Hidden audio element to play incoming voice -->
-  <audio id="remoteAudio" autoplay></audio>
+  <!-- Container where incoming audio streams from each team member are added -->
+  <div id="audioContainer"></div>
 
   <script>
-    const myIdEl = document.getElementById('myId');
+    // Firebase Realtime Database (Singapore region)
+    const firebaseConfig = {
+      databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
     const statusEl = document.getElementById('status');
+    const peersListEl = document.getElementById('peersList');
     const pttBtn = document.getElementById('pttBtn');
-    const remoteAudio = document.getElementById('remoteAudio');
+    const audioContainer = document.getElementById('audioContainer');
 
     let localStream = null;
-    // Generate a short, easy-to-type 4-digit channel ID
-    const randomId = Math.floor(1000 + Math.random() * 9000).toString();
-    const peer = new Peer(randomId);
+    let peer = null;
+    let myPeerId = null;
+    let activeCalls = {};
+    let wakeLock = null;
 
-    peer.on('open', (id) => {
-      myIdEl.textContent = id;
-    });
-
-    // 1. Get Microphone Access (Muted by default)
-    async function initMic() {
-      if (!localStream) {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        // Mute immediately so it acts like a walkie-talkie
-        localStream.getAudioTracks()[0].enabled = false;
+    // Keep Android screen awake while app is open
+    async function keepScreenAwake() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {
+        console.log('Wake lock not supported/allowed:', err);
       }
-      return localStream;
     }
-
-    // 2. Answer incoming connections automatically
-    peer.on('call', async (call) => {
-      const stream = await initMic();
-      call.answer(stream);
-      handleCallStream(call);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') keepScreenAwake();
     });
 
-    // 3. Initiate connection to friend
-    async function connectToPeer() {
-      const friendId = document.getElementById('peerIdInput').value.trim();
-      if (!friendId) return;
-      statusEl.textContent = 'Connecting...';
-      const stream = await initMic();
-      const call = peer.call(friendId, stream);
-      handleCallStream(call);
+    // Radio beep sound using Web Audio API
+    function playBeep(freq = 880, duration = 0.08) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.1;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+      } catch (e) {}
     }
 
-    // 4. Play received audio and enable PTT button
-    function handleCallStream(call) {
-      call.on('stream', (remoteStream) => {
-        remoteAudio.srcObject = remoteStream;
-        statusEl.textContent = 'Connected! Ready to talk.';
+    // Join the shared shop channel
+    async function joinShopChannel() {
+      const name = document.getElementById('userName').value.trim() || 'Staff';
+      const room = document.getElementById('roomName').value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'MyShop';
+
+      document.getElementById('setupBox').style.display = 'none';
+      document.getElementById('activeBox').style.display = 'block';
+      statusEl.textContent = 'Requesting microphone...';
+
+      await keepScreenAwake();
+
+      // Get Mic (muted by default)
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      localStream.getAudioTracks()[0].enabled = false;
+
+      // Create PeerJS connection using Google STUN servers
+      peer = new Peer({
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      });
+
+      // Answer incoming calls from other shop phones
+      peer.on('call', (call) => {
+        call.answer(localStream);
+        attachCallAudio(call);
+      });
+
+      peer.on('open', (id) => {
+        myPeerId = id;
+        const roomRef = db.ref('rooms/' + room);
+        const myRef = roomRef.child(id);
+
+        // Register this phone in the shop room & auto-remove if disconnected
+        myRef.set({ name: name, joinedAt: Date.now() });
+        myRef.onDisconnect().remove();
+
+        statusEl.textContent = 'Live in Channel: ' + room;
         pttBtn.disabled = false;
+
+        // Listen for all staff currently in the channel
+        roomRef.on('value', (snapshot) => {
+          const users = snapshot.val() || {};
+          const peerIds = Object.keys(users);
+          const names = peerIds.map(pid => users[pid].name).join(', ');
+          peersListEl.textContent = `Online (${peerIds.length}): ${names}`;
+
+          // Call any new peer we aren't connected to yet
+          peerIds.forEach((otherId) => {
+            if (otherId !== myPeerId && !activeCalls[otherId]) {
+              const call = peer.call(otherId, localStream);
+              if (call) attachCallAudio(call);
+            }
+          });
+
+          // Clean up disconnected peers
+          Object.keys(activeCalls).forEach((pid) => {
+            if (!users[pid]) {
+              activeCalls[pid].close();
+              delete activeCalls[pid];
+              const el = document.getElementById('audio-' + pid);
+              if (el) el.remove();
+            }
+          });
+        });
       });
     }
 
-    // 5. Push-to-Talk Touch Handlers
+    // Play audio from each connected teammate
+    function attachCallAudio(call) {
+      activeCalls[call.peer] = call;
+      call.on('stream', (remoteStream) => {
+        let audioEl = document.getElementById('audio-' + call.peer);
+        if (!audioEl) {
+          audioEl = document.createElement('audio');
+          audioEl.id = 'audio-' + call.peer;
+          audioEl.autoplay = true;
+          audioContainer.appendChild(audioEl);
+        }
+        audioEl.srcObject = remoteStream;
+      });
+      call.on('close', () => {
+        delete activeCalls[call.peer];
+        const el = document.getElementById('audio-' + call.peer);
+        if (el) el.remove();
+      });
+    }
+
+    // Push-to-Talk Touch Controls
     function startTalking(e) {
       e.preventDefault();
-      if (localStream) {
+      if (localStream && !pttBtn.disabled) {
+        playBeep(900, 0.06);
         localStream.getAudioTracks()[0].enabled = true;
         pttBtn.classList.add('talking');
         pttBtn.innerHTML = 'TALKING...';
@@ -147,6 +253,9 @@
       e.preventDefault();
       if (localStream) {
         localStream.getAudioTracks()[0].enabled = false;
+        if (pttBtn.classList.contains('talking')) {
+          playBeep(600, 0.06);
+        }
         pttBtn.classList.remove('talking');
         pttBtn.innerHTML = 'HOLD TO<br>TALK';
       }
