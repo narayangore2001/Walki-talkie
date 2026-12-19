@@ -186,6 +186,7 @@
     const db = firebase.database();
 
     const STORAGE_KEY = 'shopWalkieSession_v1';
+    const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
 
     const pttBtn = document.getElementById('pttBtn');
@@ -202,7 +203,19 @@
     let myPeerId = null;
     let activeCalls = {};
     let isConnected = false;
+    let isConnecting = false;
     let wakeLock = null;
+    let roomListenerRef = null;
+
+    // Permanent unique ID per phone so it never duplicates
+    function getDeviceId() {
+      let devId = localStorage.getItem(DEVICE_ID_KEY);
+      if (!devId) {
+        devId = 'dev_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+        localStorage.setItem(DEVICE_ID_KEY, devId);
+      }
+      return devId;
+    }
 
     function openSetup() { setupModal.style.display = 'flex'; }
     function closeSetup() { setupModal.style.display = 'none'; }
@@ -231,10 +244,26 @@
       }
     }
 
+    function cleanupCalls() {
+      Object.keys(activeCalls).forEach((pid) => {
+        try { activeCalls[pid].close(); } catch (e) {}
+        delete activeCalls[pid];
+        const el = document.getElementById('audio-' + pid);
+        if (el) el.remove();
+      });
+    }
+
     function forgetSession() {
+      const saved = getSavedSession();
+      if (saved && myPeerId) {
+        db.ref('rooms/' + saved.room + '/' + myPeerId).remove();
+      }
       localStorage.removeItem(STORAGE_KEY);
-      if (peer) peer.destroy();
+      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
+      cleanupCalls();
+      if (peer) { peer.destroy(); peer = null; }
       isConnected = false;
+      isConnecting = false;
       statusDot.classList.remove('online');
       statusText.textContent = 'Join Radio';
       pttBtn.className = 'offline';
@@ -275,6 +304,8 @@
     }
 
     async function joinShopChannel(name, room) {
+      if (isConnecting) return; // Prevent double-clicking / overlapping joins
+      isConnecting = true;
       closeSetup();
       statusText.textContent = 'Connecting...';
       await keepScreenAwake();
@@ -285,12 +316,17 @@
         }
         localStream.getAudioTracks()[0].enabled = false;
       } catch (e) {
+        isConnecting = false;
         statusText.textContent = 'Tap to Enable Mic';
         return;
       }
 
-      if (peer) peer.destroy();
-      peer = new Peer({
+      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
+      cleanupCalls();
+      if (peer) { peer.destroy(); peer = null; }
+
+      const fixedId = getDeviceId();
+      peer = new Peer(fixedId, {
         config: {
           iceServers: [
             { urls: 'stun:stun.l.google.com:19302' },
@@ -304,12 +340,25 @@
         attachCallAudio(call);
       });
 
+      peer.on('error', (err) => {
+        console.log('Peer error:', err.type);
+        isConnecting = false;
+        if (err.type === 'unavailable-id') {
+          // Old socket still clearing on server; retry cleanly in 2s
+          setTimeout(() => joinShopChannel(name, room), 2000);
+        }
+      });
+
       peer.on('open', (id) => {
         myPeerId = id;
         isConnected = true;
+        isConnecting = false;
+
         const roomRef = db.ref('rooms/' + room);
+        roomListenerRef = roomRef;
         const myRef = roomRef.child(id);
 
+        // Overwrites this phone's single entry instead of adding duplicates
         myRef.set({ name: name, joinedAt: Date.now() });
         myRef.onDisconnect().remove();
 
@@ -326,7 +375,8 @@
           onlineListEl.textContent = `Channel: ${room} | Online (${peerIds.length}): ${names}`;
 
           peerIds.forEach((otherId) => {
-            if (otherId !== myPeerId && !activeCalls[otherId]) {
+            // Only the device with the larger ID initiates the call (prevents duplicate calls)
+            if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
               const call = peer.call(otherId, localStream);
               if (call) attachCallAudio(call);
             }
@@ -334,7 +384,7 @@
 
           Object.keys(activeCalls).forEach((pid) => {
             if (!users[pid]) {
-              activeCalls[pid].close();
+              try { activeCalls[pid].close(); } catch (e) {}
               delete activeCalls[pid];
               const el = document.getElementById('audio-' + pid);
               if (el) el.remove();
@@ -345,6 +395,9 @@
     }
 
     function attachCallAudio(call) {
+      if (activeCalls[call.peer]) {
+        try { activeCalls[call.peer].close(); } catch (e) {}
+      }
       activeCalls[call.peer] = call;
       call.on('stream', (remoteStream) => {
         let audioEl = document.getElementById('audio-' + call.peer);
