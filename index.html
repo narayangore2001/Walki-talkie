@@ -21,64 +21,24 @@
       height: 100%;
       overflow: hidden;
       font-family: system-ui, sans-serif;
-      background: #121212;
+      background: url('1797797743325.png') no-repeat center center / cover;
       user-select: none;
     }
 
-    /* Top Auto-Search SKU Bar (GitHub Side) */
-    #quickSkuBar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 9998;
-      background: #121212;
-      padding: 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.45);
-    }
-    #quickSkuInput {
-      width: 100%;
-      padding: 10px 12px;
-      font-size: 16px;
-      border-radius: 8px;
-      border: none;
-      outline: none;
-      background: #2c2c2c;
-      color: #fff;
-    }
-    #quickSkuResult {
-      color: #fff;
-      font-size: 13px;
-      display: none;
-      background: #1f2937;
-      padding: 8px 10px;
-      border-radius: 8px;
-    }
-    #quickSkuResult .q-price {
-      color: #4ade80;
-      font-weight: bold;
-      font-size: 16px;
-    }
-
-    /* SKU Price Checker Frame (shifted below top bar) */
+    /* Full-screen SKU Price Checker (transparent so panda bg shows) */
     #skuFrame {
-      position: fixed;
-      top: 56px;
-      left: 0;
       width: 100%;
-      height: calc(100% - 56px);
+      height: 100%;
       border: none;
       display: block;
+      background: transparent;
     }
 
-    /* Floating Walkie-Talkie Button (Bottom-Center) */
+    /* Floating Walkie-Talkie Button (Panda ke pointing hand ke baju mein) */
     #fabContainer {
       position: fixed;
-      bottom: 24px;
-      left: 50%;
+      bottom: 115px; /* Upar-neeche adjust karne ke liye yeh change karein */
+      left: 36%;     /* Left-right adjust karne ke liye yeh % change karein */
       transform: translateX(-50%);
       display: flex;
       flex-direction: column;
@@ -191,16 +151,10 @@
 </head>
 <body>
 
-  <!-- Auto-Search SKU Bar (GitHub Side) -->
-  <div id="quickSkuBar">
-    <input type="text" id="quickSkuInput" placeholder="Scan barcode or type SKU (auto-search)..." autocomplete="off" />
-    <div id="quickSkuResult"></div>
-  </div>
-
   <!-- Your Existing Google Apps Script SKU Price Checker -->
   <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
 
-  <!-- Floating Walkie-Talkie Controls (Bottom-Center) -->
+  <!-- Floating Walkie-Talkie Controls -->
   <div id="fabContainer">
     <div id="statusBadge" onclick="openSetup()">
       <span class="dot" id="statusDot"></span>
@@ -225,77 +179,7 @@
   <div id="audioContainer"></div>
 
   <script>
-    // ==========================================
-    // 1. TOP AUTO-SEARCH SKU BAR (NO APPS SCRIPT)
-    // ==========================================
-    const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS-2rqn3UrBP9WyqYQJICG_ZmRTtNyEeN4ozJwHdGefCl29B2jdSkULfebzgotRnb-KAMI1WLQK4j2z/pub?gid=970526867&single=true&output=csv";
-
-    const quickInput = document.getElementById('quickSkuInput');
-    const quickResult = document.getElementById('quickSkuResult');
-    let catalogMap = {};
-    let quickTimer = null;
-
-    async function loadCatalogCsv() {
-      if (!SHEET_CSV_URL.startsWith('http')) return;
-      try {
-        const res = await fetch(SHEET_CSV_URL);
-        const text = await res.text();
-        const rows = text.split(/\r?\n/);
-        catalogMap = {};
-        for (let i = 1; i < rows.length; i++) {
-          if (!rows[i].trim()) continue;
-          const cols = rows[i].split(',');
-          const sku = (cols[0] || '').replace(/"/g, '').replace(/\.0$/, '').trim();
-          if (sku) {
-            catalogMap[sku] = {
-              sku: sku,
-              name: (cols[1] || '').replace(/"/g, '').trim(),
-              mrp: (cols[2] || '').replace(/"/g, '').trim(),
-              sellingPrice: (cols[3] || '').replace(/"/g, '').trim()
-            };
-          }
-        }
-      } catch (e) {
-        console.log('Catalog CSV load error:', e);
-      }
-    }
-
-    function autoLookupSku() {
-      const sku = quickInput.value.replace(/\.0$/, '').replace(/\s+/g, '').trim();
-      if (!sku) {
-        quickResult.style.display = 'none';
-        return;
-      }
-      const item = catalogMap[sku];
-      quickResult.style.display = 'block';
-      if (item) {
-        quickResult.innerHTML =
-          `<strong>${item.name}</strong> (SKU: ${item.sku})<br>` +
-          `<span class="q-price">₹${item.sellingPrice}</span> ` +
-          `<span style="color:#9ca3af;text-decoration:line-through;margin-left:6px;">MRP: ₹${item.mrp}</span>`;
-      } else {
-        quickResult.innerHTML = `<span style="color:#f87171;">No product found for SKU: ${sku}</span>`;
-      }
-      quickInput.focus();
-      quickInput.select();
-    }
-
-    quickInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.keyCode === 13) {
-        e.preventDefault();
-        if (quickTimer) clearTimeout(quickTimer);
-        autoLookupSku();
-      }
-    });
-
-    quickInput.addEventListener('input', () => {
-      if (quickTimer) clearTimeout(quickTimer);
-      quickTimer = setTimeout(autoLookupSku, 300);
-    });
-
-    // ==========================================
-    // 2. WALKIE-TALKIE (STRICT CHANNEL ISOLATION)
-    // ==========================================
+    // Firebase Realtime Database (Singapore region)
     const firebaseConfig = {
       databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
@@ -644,4 +528,34 @@
     pttBtn.addEventListener('pointerdown', startTalking);
     pttBtn.addEventListener('pointerup', stopTalking);
     pttBtn.addEventListener('pointercancel', stopTalking);
-    pttBtn.addEventListener('pointerleave', 
+    pttBtn.addEventListener('pointerleave', stopTalking);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resumeAllAudio();
+        keepScreenAwake();
+        const saved = getSavedSession();
+        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
+          joinShopChannel(saved.name, saved.room);
+        } else {
+          syncPeerCalls();
+        }
+      }
+    });
+
+    window.addEventListener('online', () => {
+      const saved = getSavedSession();
+      if (saved) joinShopChannel(saved.name, saved.room);
+    });
+
+    window.addEventListener('load', () => {
+      const saved = getSavedSession();
+      if (saved) {
+        userNameInput.value = saved.name;
+        roomNameInput.value = saved.room;
+        joinShopChannel(saved.name, saved.room);
+      }
+    });
+  </script>
+</body>
+</html>
