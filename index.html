@@ -216,6 +216,7 @@
     // ==========================================
     // 1. LIVE CAMERA SCANNER (TOP-LEVEL PAGE)
     // ==========================================
+    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
     let parentScanner = null;
     let isParentScanning = false;
 
@@ -239,8 +240,8 @@
           const cleanCode = decodedText.trim();
           closeParentScanner();
           const frame = document.getElementById('skuFrame');
-          if (frame && frame.contentWindow) {
-            frame.contentWindow.postMessage({ type: 'BARCODE_SCANNED', code: cleanCode }, '*');
+          if (frame) {
+            frame.src = APPS_SCRIPT_URL + "?sku=" + encodeURIComponent(cleanCode) + "&t=" + Date.now();
           }
         },
         () => {}
