@@ -202,10 +202,12 @@
     let peer = null;
     let myPeerId = null;
     let activeCalls = {};
+    let currentRoomUsers = {};
     let isConnected = false;
     let isConnecting = false;
     let wakeLock = null;
     let roomListenerRef = null;
+    let heartbeatTimer = null;
 
     // Permanent unique ID per phone so it never duplicates
     function getDeviceId() {
@@ -221,12 +223,11 @@
     function closeSetup() { setupModal.style.display = 'none'; }
 
     function saveSession(name, room) {
-      const payload = {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
         name: name,
         room: room,
         expiresAt: Date.now() + FIFTEEN_DAYS_MS
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      }));
     }
 
     function getSavedSession() {
@@ -253,6 +254,16 @@
       });
     }
 
+    // Force Android Chrome to unpause all incoming audio streams
+    function resumeAllAudio() {
+      const audios = audioContainer.querySelectorAll('audio');
+      audios.forEach((a) => {
+        if (a.paused) {
+          a.play().catch(() => {});
+        }
+      });
+    }
+
     function forgetSession() {
       const saved = getSavedSession();
       if (saved && myPeerId) {
@@ -260,6 +271,7 @@
       }
       localStorage.removeItem(STORAGE_KEY);
       if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       cleanupCalls();
       if (peer) { peer.destroy(); peer = null; }
       isConnected = false;
@@ -278,9 +290,6 @@
         }
       } catch (err) {}
     }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && isConnected) keepScreenAwake();
-    });
 
     function playBeep(freq = 880, duration = 0.06) {
       try {
@@ -303,18 +312,65 @@
       joinShopChannel(name, room);
     }
 
+    // Ensure local mic track is still alive; re-request if Android killed it
+    async function ensureMic() {
+      const track = localStream && localStream.getAudioTracks()[0];
+      if (!track || track.readyState === 'ended') {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        localStream.getAudioTracks()[0].enabled = false;
+      }
+      return localStream;
+    }
+
+    // Re-call any peer whose connection dropped
+    function syncPeerCalls() {
+      if (!peer || peer.destroyed || !peer.open) return;
+      const peerIds = Object.keys(currentRoomUsers);
+
+      peerIds.forEach((otherId) => {
+        if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
+          const call = peer.call(otherId, localStream);
+          if (call) attachCallAudio(call);
+        }
+      });
+
+      Object.keys(activeCalls).forEach((pid) => {
+        if (!currentRoomUsers[pid]) {
+          try { activeCalls[pid].close(); } catch (e) {}
+          delete activeCalls[pid];
+          const el = document.getElementById('audio-' + pid);
+          if (el) el.remove();
+        }
+      });
+    }
+
+    function startHeartbeat(name, room) {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      heartbeatTimer = setInterval(async () => {
+        try {
+          await ensureMic();
+          resumeAllAudio();
+          if (!peer || peer.destroyed) {
+            joinShopChannel(name, room);
+            return;
+          }
+          if (peer.disconnected) {
+            peer.reconnect();
+          }
+          syncPeerCalls();
+        } catch (e) {}
+      }, 10000);
+    }
+
     async function joinShopChannel(name, room) {
-      if (isConnecting) return; // Prevent double-clicking / overlapping joins
+      if (isConnecting) return;
       isConnecting = true;
       closeSetup();
       statusText.textContent = 'Connecting...';
       await keepScreenAwake();
 
       try {
-        if (!localStream) {
-          localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        }
-        localStream.getAudioTracks()[0].enabled = false;
+        await ensureMic();
       } catch (e) {
         isConnecting = false;
         statusText.textContent = 'Tap to Enable Mic';
@@ -340,12 +396,21 @@
         attachCallAudio(call);
       });
 
+      peer.on('disconnected', () => {
+        statusDot.classList.remove('online');
+        statusText.textContent = 'Reconnecting...';
+        setTimeout(() => {
+          if (peer && !peer.destroyed) peer.reconnect();
+        }, 1500);
+      });
+
       peer.on('error', (err) => {
         console.log('Peer error:', err.type);
         isConnecting = false;
         if (err.type === 'unavailable-id') {
-          // Old socket still clearing on server; retry cleanly in 2s
           setTimeout(() => joinShopChannel(name, room), 2000);
+        } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+          setTimeout(() => joinShopChannel(name, room), 3000);
         }
       });
 
@@ -358,7 +423,6 @@
         roomListenerRef = roomRef;
         const myRef = roomRef.child(id);
 
-        // Overwrites this phone's single entry instead of adding duplicates
         myRef.set({ name: name, joinedAt: Date.now() });
         myRef.onDisconnect().remove();
 
@@ -368,29 +432,15 @@
         pttBtn.innerHTML = 'HOLD<br>TALK';
 
         roomRef.on('value', (snapshot) => {
-          const users = snapshot.val() || {};
-          const peerIds = Object.keys(users);
-          const names = peerIds.map(pid => users[pid].name).join(', ');
+          currentRoomUsers = snapshot.val() || {};
+          const peerIds = Object.keys(currentRoomUsers);
+          const names = peerIds.map(pid => currentRoomUsers[pid].name).join(', ');
           statusText.textContent = `${peerIds.length} online`;
           onlineListEl.textContent = `Channel: ${room} | Online (${peerIds.length}): ${names}`;
-
-          peerIds.forEach((otherId) => {
-            // Only the device with the larger ID initiates the call (prevents duplicate calls)
-            if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
-              const call = peer.call(otherId, localStream);
-              if (call) attachCallAudio(call);
-            }
-          });
-
-          Object.keys(activeCalls).forEach((pid) => {
-            if (!users[pid]) {
-              try { activeCalls[pid].close(); } catch (e) {}
-              delete activeCalls[pid];
-              const el = document.getElementById('audio-' + pid);
-              if (el) el.remove();
-            }
-          });
+          syncPeerCalls();
         });
+
+        startHeartbeat(name, room);
       });
     }
 
@@ -399,25 +449,34 @@
         try { activeCalls[call.peer].close(); } catch (e) {}
       }
       activeCalls[call.peer] = call;
+
       call.on('stream', (remoteStream) => {
         let audioEl = document.getElementById('audio-' + call.peer);
         if (!audioEl) {
           audioEl = document.createElement('audio');
           audioEl.id = 'audio-' + call.peer;
           audioEl.autoplay = true;
+          audioEl.playsInline = true;
           audioContainer.appendChild(audioEl);
         }
         audioEl.srcObject = remoteStream;
+        audioEl.play().catch(() => {});
       });
+
       call.on('close', () => {
         delete activeCalls[call.peer];
         const el = document.getElementById('audio-' + call.peer);
         if (el) el.remove();
       });
+
+      call.on('error', () => {
+        delete activeCalls[call.peer];
+      });
     }
 
     function startTalking(e) {
       e.preventDefault();
+      resumeAllAudio();
       if (!isConnected) {
         const saved = getSavedSession();
         if (saved) {
@@ -427,7 +486,7 @@
         }
         return;
       }
-      if (localStream) {
+      if (localStream && localStream.getAudioTracks()[0]) {
         playBeep(900, 0.06);
         localStream.getAudioTracks()[0].enabled = true;
         pttBtn.classList.add('talking');
@@ -437,7 +496,7 @@
 
     function stopTalking(e) {
       e.preventDefault();
-      if (isConnected && localStream) {
+      if (isConnected && localStream && localStream.getAudioTracks()[0]) {
         localStream.getAudioTracks()[0].enabled = false;
         if (pttBtn.classList.contains('talking')) {
           playBeep(600, 0.06);
@@ -451,6 +510,25 @@
     pttBtn.addEventListener('pointerup', stopTalking);
     pttBtn.addEventListener('pointercancel', stopTalking);
     pttBtn.addEventListener('pointerleave', stopTalking);
+
+    // Auto-recover when switching back to the app or regaining internet
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resumeAllAudio();
+        keepScreenAwake();
+        const saved = getSavedSession();
+        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
+          joinShopChannel(saved.name, saved.room);
+        } else {
+          syncPeerCalls();
+        }
+      }
+    });
+
+    window.addEventListener('online', () => {
+      const saved = getSavedSession();
+      if (saved) joinShopChannel(saved.name, saved.room);
+    });
 
     // Auto-connect on load if saved within the last 15 days
     window.addEventListener('load', () => {
