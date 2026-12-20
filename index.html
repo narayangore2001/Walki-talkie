@@ -21,11 +21,11 @@
       height: 100%;
       overflow: hidden;
       font-family: system-ui, sans-serif;
-      background: url('1797797743325.png') no-repeat center center / cover;
+      background: url('bg.png') no-repeat center center / cover;
       user-select: none;
     }
 
-    /* Full-screen SKU Price Checker (transparent so panda bg shows) */
+    /* Full-screen SKU Price Checker */
     #skuFrame {
       width: 100%;
       height: 100%;
@@ -34,11 +34,11 @@
       background: transparent;
     }
 
-    /* Floating Walkie-Talkie Button (Panda ke pointing hand ke baju mein) */
+    /* Floating Walkie-Talkie Button (aligned with panda's pointing hand) */
     #fabContainer {
       position: fixed;
-      bottom: 115px; /* Upar-neeche adjust karne ke liye yeh change karein */
-      left: 36%;     /* Left-right adjust karne ke liye yeh % change karein */
+      bottom: 115px; /* Adjust up/down if needed */
+      left: 36%;     /* Adjust left/right if needed */
       transform: translateX(-50%);
       display: flex;
       flex-direction: column;
@@ -402,7 +402,7 @@
         }
       });
 
-      // STRICT CHECK: Sirf same channel ki calls hi answer hongi
+      // STRICT CHECK: only answer calls from the same channel
       peer.on('call', (call) => {
         const callerRoom = call.metadata && call.metadata.room;
         if (!callerRoom || callerRoom !== currentRoom) {
