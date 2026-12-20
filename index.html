@@ -26,12 +26,20 @@
       user-select: none;
     }
 
+    /* Capped upper iframe so the panda and Walkie-Talkie stay visible after search */
     #skuFrame {
+      position: fixed;
+      top: 0;
+      left: 0;
       width: 100%;
-      height: 100%;
+      height: 58vh;
+      max-height: 520px;
       border: none;
       display: block;
       background: transparent;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      z-index: 1;
     }
 
     /* Floating Walkie-Talkie Button (aligned with panda's pointing hand) */
@@ -630,8 +638,4 @@
       }
     }
 
-    function stopTalking(e) {
-      e.preventDefault();
-      if (isConnected && localStream && localStream.getAudioTracks()[0]) {
-        localStream.getAudioTracks()[0].enabled = false;
-        if (pttBtn.classList.contains('talking')) playBeep(600,
+    
