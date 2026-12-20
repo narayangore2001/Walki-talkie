@@ -16,7 +16,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body, html {
       width: 100%;
       height: 100%;
@@ -83,12 +83,14 @@
       box-shadow: 0 4px 14px rgba(0,0,0,0.45);
       touch-action: none;
       cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease;
     }
+    #pttBtn:active { transform: scale(0.95); }
     #pttBtn.ready { background: #d9534f; }
     #pttBtn.talking {
       background: #28a745;
       border-color: #c8f7c5;
-      transform: scale(0.92);
+      transform: scale(0.93);
     }
     #pttBtn.offline {
       background: #007bff;
@@ -136,7 +138,10 @@
       font-weight: bold;
       color: #fff;
       background: #007bff;
+      cursor: pointer;
+      transition: transform 0.1s ease;
     }
+    .modal-card button:active { transform: scale(0.97); }
     .modal-card button.close-btn {
       background: #444;
       margin-top: 6px;
@@ -152,7 +157,7 @@
     #camOverlay {
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.9);
+      background: rgba(0,0,0,0.92);
       display: none;
       flex-direction: column;
       align-items: center;
@@ -163,19 +168,28 @@
     #camReader {
       width: 100%;
       max-width: 360px;
-      border-radius: 12px;
+      border-radius: 14px;
       overflow: hidden;
     }
-    #closeCamBtn {
+    .cam-controls {
+      display: flex;
+      gap: 12px;
       margin-top: 14px;
-      padding: 12px 28px;
-      border: none;
-      border-radius: 10px;
-      background: #dc2626;
-      color: #fff;
-      font-size: 15px;
-      font-weight: bold;
     }
+    .cam-btn {
+      padding: 12px 20px;
+      border: none;
+      border-radius: 12px;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    .cam-btn:active { transform: scale(0.96); }
+    #torchBtn { background: #374151; }
+    #torchBtn.on { background: #eab308; color: #111827; }
+    #closeCamBtn { background: #dc2626; }
   </style>
 </head>
 <body>
@@ -207,18 +221,22 @@
   <!-- Live Camera Scanner Overlay -->
   <div id="camOverlay">
     <div id="camReader"></div>
-    <button id="closeCamBtn" onclick="closeParentScanner()">Close Camera</button>
+    <div class="cam-controls">
+      <button class="cam-btn" id="torchBtn" onclick="toggleTorch()">Flash: OFF</button>
+      <button class="cam-btn" id="closeCamBtn" onclick="closeParentScanner()">Close Camera</button>
+    </div>
   </div>
 
   <div id="audioContainer"></div>
 
   <script>
     // ==========================================
-    // 1. LIVE CAMERA SCANNER (TOP-LEVEL PAGE)
+    // 1. LIVE CAMERA SCANNER + FLASHLIGHT
     // ==========================================
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
     let parentScanner = null;
     let isParentScanning = false;
+    let torchOn = false;
 
     window.addEventListener('message', (event) => {
       if (event.data && event.data.type === 'OPEN_CAMERA_SCANNER') {
@@ -226,9 +244,18 @@
       }
     });
 
+    function resetTorchUi() {
+      torchOn = false;
+      const torchBtn = document.getElementById('torchBtn');
+      torchBtn.textContent = 'Flash: OFF';
+      torchBtn.classList.remove('on');
+    }
+
     function openParentScanner() {
       const overlay = document.getElementById('camOverlay');
       overlay.style.display = 'flex';
+      resetTorchUi();
+
       if (!parentScanner) {
         parentScanner = new Html5Qrcode("camReader");
       }
@@ -251,8 +278,25 @@
       });
     }
 
+    async function toggleTorch() {
+      if (!parentScanner || !isParentScanning) return;
+      const torchBtn = document.getElementById('torchBtn');
+      const nextState = !torchOn;
+      try {
+        await parentScanner.applyVideoConstraints({
+          advanced: [{ torch: nextState }]
+        });
+        torchOn = nextState;
+        torchBtn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
+        torchBtn.classList.toggle('on', torchOn);
+      } catch (e) {
+        alert('Flashlight is not supported on this device or browser.');
+      }
+    }
+
     function closeParentScanner() {
       const overlay = document.getElementById('camOverlay');
+      resetTorchUi();
       if (parentScanner && isParentScanning) {
         parentScanner.stop().then(() => {
           isParentScanning = false;
@@ -590,43 +634,4 @@
       e.preventDefault();
       if (isConnected && localStream && localStream.getAudioTracks()[0]) {
         localStream.getAudioTracks()[0].enabled = false;
-        if (pttBtn.classList.contains('talking')) playBeep(600, 0.06);
-        pttBtn.classList.remove('talking');
-        pttBtn.innerHTML = 'HOLD<br>TALK';
-      }
-    }
-
-    pttBtn.addEventListener('pointerdown', startTalking);
-    pttBtn.addEventListener('pointerup', stopTalking);
-    pttBtn.addEventListener('pointercancel', stopTalking);
-    pttBtn.addEventListener('pointerleave', stopTalking);
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        resumeAllAudio();
-        keepScreenAwake();
-        const saved = getSavedSession();
-        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
-          joinShopChannel(saved.name, saved.room);
-        } else {
-          syncPeerCalls();
-        }
-      }
-    });
-
-    window.addEventListener('online', () => {
-      const saved = getSavedSession();
-      if (saved) joinShopChannel(saved.name, saved.room);
-    });
-
-    window.addEventListener('load', () => {
-      const saved = getSavedSession();
-      if (saved) {
-        userNameInput.value = saved.name;
-        roomNameInput.value = saved.room;
-        joinShopChannel(saved.name, saved.room);
-      }
-    });
-  </script>
-</body>
-</html>
+        if (pttBtn.classList.contains('talking')) playBeep(600,
