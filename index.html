@@ -25,10 +25,51 @@
       user-select: none;
     }
 
-    /* Full-screen SKU Price Checker */
-    #skuFrame {
+    /* Top Auto-Search SKU Bar (GitHub Side) */
+    #quickSkuBar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 9998;
+      background: #121212;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+    }
+    #quickSkuInput {
       width: 100%;
-      height: 100%;
+      padding: 10px 12px;
+      font-size: 16px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+      background: #2c2c2c;
+      color: #fff;
+    }
+    #quickSkuResult {
+      color: #fff;
+      font-size: 13px;
+      display: none;
+      background: #1f2937;
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+    #quickSkuResult .q-price {
+      color: #4ade80;
+      font-weight: bold;
+      font-size: 16px;
+    }
+
+    /* SKU Price Checker Frame (shifted below top bar) */
+    #skuFrame {
+      position: fixed;
+      top: 56px;
+      left: 0;
+      width: 100%;
+      height: calc(100% - 56px);
       border: none;
       display: block;
     }
@@ -150,6 +191,12 @@
 </head>
 <body>
 
+  <!-- Auto-Search SKU Bar (GitHub Side) -->
+  <div id="quickSkuBar">
+    <input type="text" id="quickSkuInput" placeholder="Scan barcode or type SKU (auto-search)..." autocomplete="off" />
+    <div id="quickSkuResult"></div>
+  </div>
+
   <!-- Your Existing Google Apps Script SKU Price Checker -->
   <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
 
@@ -178,7 +225,77 @@
   <div id="audioContainer"></div>
 
   <script>
-    // Firebase Realtime Database (Singapore region)
+    // ==========================================
+    // 1. TOP AUTO-SEARCH SKU BAR (NO APPS SCRIPT)
+    // ==========================================
+    const SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS-2rqn3UrBP9WyqYQJICG_ZmRTtNyEeN4ozJwHdGefCl29B2jdSkULfebzgotRnb-KAMI1WLQK4j2z/pub?gid=970526867&single=true&output=csv";
+
+    const quickInput = document.getElementById('quickSkuInput');
+    const quickResult = document.getElementById('quickSkuResult');
+    let catalogMap = {};
+    let quickTimer = null;
+
+    async function loadCatalogCsv() {
+      if (!SHEET_CSV_URL.startsWith('http')) return;
+      try {
+        const res = await fetch(SHEET_CSV_URL);
+        const text = await res.text();
+        const rows = text.split(/\r?\n/);
+        catalogMap = {};
+        for (let i = 1; i < rows.length; i++) {
+          if (!rows[i].trim()) continue;
+          const cols = rows[i].split(',');
+          const sku = (cols[0] || '').replace(/"/g, '').replace(/\.0$/, '').trim();
+          if (sku) {
+            catalogMap[sku] = {
+              sku: sku,
+              name: (cols[1] || '').replace(/"/g, '').trim(),
+              mrp: (cols[2] || '').replace(/"/g, '').trim(),
+              sellingPrice: (cols[3] || '').replace(/"/g, '').trim()
+            };
+          }
+        }
+      } catch (e) {
+        console.log('Catalog CSV load error:', e);
+      }
+    }
+
+    function autoLookupSku() {
+      const sku = quickInput.value.replace(/\.0$/, '').replace(/\s+/g, '').trim();
+      if (!sku) {
+        quickResult.style.display = 'none';
+        return;
+      }
+      const item = catalogMap[sku];
+      quickResult.style.display = 'block';
+      if (item) {
+        quickResult.innerHTML =
+          `<strong>${item.name}</strong> (SKU: ${item.sku})<br>` +
+          `<span class="q-price">₹${item.sellingPrice}</span> ` +
+          `<span style="color:#9ca3af;text-decoration:line-through;margin-left:6px;">MRP: ₹${item.mrp}</span>`;
+      } else {
+        quickResult.innerHTML = `<span style="color:#f87171;">No product found for SKU: ${sku}</span>`;
+      }
+      quickInput.focus();
+      quickInput.select();
+    }
+
+    quickInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        if (quickTimer) clearTimeout(quickTimer);
+        autoLookupSku();
+      }
+    });
+
+    quickInput.addEventListener('input', () => {
+      if (quickTimer) clearTimeout(quickTimer);
+      quickTimer = setTimeout(autoLookupSku, 300);
+    });
+
+    // ==========================================
+    // 2. WALKIE-TALKIE (STRICT CHANNEL ISOLATION)
+    // ==========================================
     const firebaseConfig = {
       databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
@@ -201,6 +318,7 @@
     let localStream = null;
     let peer = null;
     let myPeerId = null;
+    let currentRoom = null;
     let activeCalls = {};
     let currentRoomUsers = {};
     let isConnected = false;
@@ -209,7 +327,6 @@
     let roomListenerRef = null;
     let heartbeatTimer = null;
 
-    // Permanent unique ID per phone so it never duplicates
     function getDeviceId() {
       let devId = localStorage.getItem(DEVICE_ID_KEY);
       if (!devId) {
@@ -254,7 +371,6 @@
       });
     }
 
-    // Force Android Chrome to unpause all incoming audio streams
     function resumeAllAudio() {
       const audios = audioContainer.querySelectorAll('audio');
       audios.forEach((a) => {
@@ -266,14 +382,17 @@
 
     function forgetSession() {
       const saved = getSavedSession();
-      if (saved && myPeerId) {
-        db.ref('rooms/' + saved.room + '/' + myPeerId).remove();
+      const oldRoom = currentRoom || (saved && saved.room);
+      if (oldRoom && myPeerId) {
+        db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
       }
       localStorage.removeItem(STORAGE_KEY);
       if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       cleanupCalls();
       if (peer) { peer.destroy(); peer = null; }
+      currentRoom = null;
+      currentRoomUsers = {};
       isConnected = false;
       isConnecting = false;
       statusDot.classList.remove('online');
@@ -307,12 +426,16 @@
 
     function saveAndJoin() {
       const name = userNameInput.value.trim() || 'Staff';
-      const room = roomNameInput.value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'MyShop';
+      const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
+
+      if (currentRoom && currentRoom !== room && myPeerId) {
+        db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
+      }
+
       saveSession(name, room);
       joinShopChannel(name, room);
     }
 
-    // Ensure local mic track is still alive; re-request if Android killed it
     async function ensureMic() {
       const track = localStream && localStream.getAudioTracks()[0];
       if (!track || track.readyState === 'ended') {
@@ -322,14 +445,15 @@
       return localStream;
     }
 
-    // Re-call any peer whose connection dropped
     function syncPeerCalls() {
-      if (!peer || peer.destroyed || !peer.open) return;
+      if (!peer || peer.destroyed || !peer.open || !currentRoom) return;
       const peerIds = Object.keys(currentRoomUsers);
 
       peerIds.forEach((otherId) => {
         if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
-          const call = peer.call(otherId, localStream);
+          const call = peer.call(otherId, localStream, {
+            metadata: { room: currentRoom }
+          });
           if (call) attachCallAudio(call);
         }
       });
@@ -369,6 +493,9 @@
       statusText.textContent = 'Connecting...';
       await keepScreenAwake();
 
+      const normalizedRoom = room.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
+      currentRoom = normalizedRoom;
+
       try {
         await ensureMic();
       } catch (e) {
@@ -391,7 +518,13 @@
         }
       });
 
+      // STRICT CHECK: Sirf same channel ki calls hi answer hongi
       peer.on('call', (call) => {
+        const callerRoom = call.metadata && call.metadata.room;
+        if (!callerRoom || callerRoom !== currentRoom) {
+          call.close();
+          return;
+        }
         call.answer(localStream);
         attachCallAudio(call);
       });
@@ -408,9 +541,9 @@
         console.log('Peer error:', err.type);
         isConnecting = false;
         if (err.type === 'unavailable-id') {
-          setTimeout(() => joinShopChannel(name, room), 2000);
+          setTimeout(() => joinShopChannel(name, normalizedRoom), 2000);
         } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-          setTimeout(() => joinShopChannel(name, room), 3000);
+          setTimeout(() => joinShopChannel(name, normalizedRoom), 3000);
         }
       });
 
@@ -419,11 +552,11 @@
         isConnected = true;
         isConnecting = false;
 
-        const roomRef = db.ref('rooms/' + room);
+        const roomRef = db.ref('rooms/' + normalizedRoom);
         roomListenerRef = roomRef;
         const myRef = roomRef.child(id);
 
-        myRef.set({ name: name, joinedAt: Date.now() });
+        myRef.set({ name: name, room: normalizedRoom, joinedAt: Date.now() });
         myRef.onDisconnect().remove();
 
         statusDot.classList.add('online');
@@ -436,11 +569,11 @@
           const peerIds = Object.keys(currentRoomUsers);
           const names = peerIds.map(pid => currentRoomUsers[pid].name).join(', ');
           statusText.textContent = `${peerIds.length} online`;
-          onlineListEl.textContent = `Channel: ${room} | Online (${peerIds.length}): ${names}`;
+          onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${peerIds.length}): ${names}`;
           syncPeerCalls();
         });
 
-        startHeartbeat(name, room);
+        startHeartbeat(name, normalizedRoom);
       });
     }
 
@@ -451,6 +584,8 @@
       activeCalls[call.peer] = call;
 
       call.on('stream', (remoteStream) => {
+        if (!currentRoomUsers[call.peer]) return;
+
         let audioEl = document.getElementById('audio-' + call.peer);
         if (!audioEl) {
           audioEl = document.createElement('audio');
@@ -509,36 +644,4 @@
     pttBtn.addEventListener('pointerdown', startTalking);
     pttBtn.addEventListener('pointerup', stopTalking);
     pttBtn.addEventListener('pointercancel', stopTalking);
-    pttBtn.addEventListener('pointerleave', stopTalking);
-
-    // Auto-recover when switching back to the app or regaining internet
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        resumeAllAudio();
-        keepScreenAwake();
-        const saved = getSavedSession();
-        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
-          joinShopChannel(saved.name, saved.room);
-        } else {
-          syncPeerCalls();
-        }
-      }
-    });
-
-    window.addEventListener('online', () => {
-      const saved = getSavedSession();
-      if (saved) joinShopChannel(saved.name, saved.room);
-    });
-
-    // Auto-connect on load if saved within the last 15 days
-    window.addEventListener('load', () => {
-      const saved = getSavedSession();
-      if (saved) {
-        userNameInput.value = saved.name;
-        roomNameInput.value = saved.room;
-        joinShopChannel(saved.name, saved.room);
-      }
-    });
-  </script>
-</body>
-</html>
+    pttBtn.addEventListener('pointerleave', 
