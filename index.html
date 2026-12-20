@@ -4,11 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Shop SKU & Walkie-Talkie</title>
-  <!-- Makes it open as a true full-screen Android app -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#121212">
   <meta name="mobile-web-app-capable" content="yes">
 
+  <!-- Live Barcode Scanner Library -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <!-- PeerJS for Live WebRTC Audio -->
   <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
   <!-- Firebase Compat SDK for Shared Shop Channel Discovery -->
@@ -25,7 +26,6 @@
       user-select: none;
     }
 
-    /* Full-screen SKU Price Checker */
     #skuFrame {
       width: 100%;
       height: 100%;
@@ -37,8 +37,8 @@
     /* Floating Walkie-Talkie Button (aligned with panda's pointing hand) */
     #fabContainer {
       position: fixed;
-      bottom: 115px; /* Adjust up/down if needed */
-      left: 36%;     /* Adjust left/right if needed */
+      bottom: 115px;
+      left: 36%;
       transform: translateX(-50%);
       display: flex;
       flex-direction: column;
@@ -94,7 +94,7 @@
       background: #007bff;
     }
 
-    /* Quick Setup Popup */
+    /* Setup Modal */
     #setupModal {
       position: fixed;
       inset: 0;
@@ -147,11 +147,39 @@
       color: #aaa;
       word-break: break-word;
     }
+
+    /* Live Camera Overlay */
+    #camOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.9);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10001;
+      padding: 16px;
+    }
+    #camReader {
+      width: 100%;
+      max-width: 360px;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    #closeCamBtn {
+      margin-top: 14px;
+      padding: 12px 28px;
+      border: none;
+      border-radius: 10px;
+      background: #dc2626;
+      color: #fff;
+      font-size: 15px;
+      font-weight: bold;
+    }
   </style>
 </head>
 <body>
 
-  <!-- Your Existing Google Apps Script SKU Price Checker -->
   <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
 
   <!-- Floating Walkie-Talkie Controls -->
@@ -176,10 +204,70 @@
     </div>
   </div>
 
+  <!-- Live Camera Scanner Overlay -->
+  <div id="camOverlay">
+    <div id="camReader"></div>
+    <button id="closeCamBtn" onclick="closeParentScanner()">Close Camera</button>
+  </div>
+
   <div id="audioContainer"></div>
 
   <script>
-    // Firebase Realtime Database (Singapore region)
+    // ==========================================
+    // 1. LIVE CAMERA SCANNER (TOP-LEVEL PAGE)
+    // ==========================================
+    let parentScanner = null;
+    let isParentScanning = false;
+
+    window.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'OPEN_CAMERA_SCANNER') {
+        openParentScanner();
+      }
+    });
+
+    function openParentScanner() {
+      const overlay = document.getElementById('camOverlay');
+      overlay.style.display = 'flex';
+      if (!parentScanner) {
+        parentScanner = new Html5Qrcode("camReader");
+      }
+      isParentScanning = true;
+      parentScanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 250, height: 120 } },
+        (decodedText) => {
+          const cleanCode = decodedText.trim();
+          closeParentScanner();
+          const frame = document.getElementById('skuFrame');
+          if (frame && frame.contentWindow) {
+            frame.contentWindow.postMessage({ type: 'BARCODE_SCANNED', code: cleanCode }, '*');
+          }
+        },
+        () => {}
+      ).catch(() => {
+        alert('Camera permission denied. Allow Camera access in Chrome site settings.');
+        closeParentScanner();
+      });
+    }
+
+    function closeParentScanner() {
+      const overlay = document.getElementById('camOverlay');
+      if (parentScanner && isParentScanning) {
+        parentScanner.stop().then(() => {
+          isParentScanning = false;
+          overlay.style.display = 'none';
+        }).catch(() => {
+          isParentScanning = false;
+          overlay.style.display = 'none';
+        });
+      } else {
+        overlay.style.display = 'none';
+      }
+    }
+
+    // ==========================================
+    // 2. WALKIE-TALKIE (STRICT CHANNEL ISOLATION)
+    // ==========================================
     const firebaseConfig = {
       databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
     };
@@ -258,9 +346,7 @@
     function resumeAllAudio() {
       const audios = audioContainer.querySelectorAll('audio');
       audios.forEach((a) => {
-        if (a.paused) {
-          a.play().catch(() => {});
-        }
+        if (a.paused) a.play().catch(() => {});
       });
     }
 
@@ -311,11 +397,9 @@
     function saveAndJoin() {
       const name = userNameInput.value.trim() || 'Staff';
       const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
-
       if (currentRoom && currentRoom !== room && myPeerId) {
         db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
       }
-
       saveSession(name, room);
       joinShopChannel(name, room);
     }
@@ -332,16 +416,12 @@
     function syncPeerCalls() {
       if (!peer || peer.destroyed || !peer.open || !currentRoom) return;
       const peerIds = Object.keys(currentRoomUsers);
-
       peerIds.forEach((otherId) => {
         if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
-          const call = peer.call(otherId, localStream, {
-            metadata: { room: currentRoom }
-          });
+          const call = peer.call(otherId, localStream, { metadata: { room: currentRoom } });
           if (call) attachCallAudio(call);
         }
       });
-
       Object.keys(activeCalls).forEach((pid) => {
         if (!currentRoomUsers[pid]) {
           try { activeCalls[pid].close(); } catch (e) {}
@@ -362,9 +442,7 @@
             joinShopChannel(name, room);
             return;
           }
-          if (peer.disconnected) {
-            peer.reconnect();
-          }
+          if (peer.disconnected) peer.reconnect();
           syncPeerCalls();
         } catch (e) {}
       }, 10000);
@@ -402,7 +480,6 @@
         }
       });
 
-      // STRICT CHECK: only answer calls from the same channel
       peer.on('call', (call) => {
         const callerRoom = call.metadata && call.metadata.room;
         if (!callerRoom || callerRoom !== currentRoom) {
@@ -439,7 +516,6 @@
         const roomRef = db.ref('rooms/' + normalizedRoom);
         roomListenerRef = roomRef;
         const myRef = roomRef.child(id);
-
         myRef.set({ name: name, room: normalizedRoom, joinedAt: Date.now() });
         myRef.onDisconnect().remove();
 
@@ -469,7 +545,6 @@
 
       call.on('stream', (remoteStream) => {
         if (!currentRoomUsers[call.peer]) return;
-
         let audioEl = document.getElementById('audio-' + call.peer);
         if (!audioEl) {
           audioEl = document.createElement('audio');
@@ -498,11 +573,8 @@
       resumeAllAudio();
       if (!isConnected) {
         const saved = getSavedSession();
-        if (saved) {
-          joinShopChannel(saved.name, saved.room);
-        } else {
-          openSetup();
-        }
+        if (saved) joinShopChannel(saved.name, saved.room);
+        else openSetup();
         return;
       }
       if (localStream && localStream.getAudioTracks()[0]) {
@@ -517,9 +589,7 @@
       e.preventDefault();
       if (isConnected && localStream && localStream.getAudioTracks()[0]) {
         localStream.getAudioTracks()[0].enabled = false;
-        if (pttBtn.classList.contains('talking')) {
-          playBeep(600, 0.06);
-        }
+        if (pttBtn.classList.contains('talking')) playBeep(600, 0.06);
         pttBtn.classList.remove('talking');
         pttBtn.innerHTML = 'HOLD<br>TALK';
       }
