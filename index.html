@@ -22,24 +22,31 @@
       height: 100%;
       overflow: hidden;
       font-family: system-ui, sans-serif;
-      background: url('bg.png') no-repeat center center / cover;
+      background: #121212;
       user-select: none;
     }
 
-    /* Capped upper iframe so the panda and Walkie-Talkie stay visible after search */
+    /* Single background layer to prevent duplicate/cut panda rendering */
+    #bgLayer {
+      position: fixed;
+      inset: 0;
+      background: url('bg.png') no-repeat center center / cover;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* Full-height transparent iframe with soft bottom fade so panda remains visible */
     #skuFrame {
       position: fixed;
-      top: 0;
-      left: 0;
+      inset: 0;
       width: 100%;
-      height: 58vh;
-      max-height: 520px;
+      height: 100%;
       border: none;
       display: block;
       background: transparent;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
       z-index: 1;
+      -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 74%);
+      mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 74%);
     }
 
     /* Floating Walkie-Talkie Button (aligned with panda's pointing hand) */
@@ -201,6 +208,8 @@
   </style>
 </head>
 <body>
+
+  <div id="bgLayer"></div>
 
   <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
 
@@ -626,16 +635,4 @@
       resumeAllAudio();
       if (!isConnected) {
         const saved = getSavedSession();
-        if (saved) joinShopChannel(saved.name, saved.room);
-        else openSetup();
-        return;
-      }
-      if (localStream && localStream.getAudioTracks()[0]) {
-        playBeep(900, 0.06);
-        localStream.getAudioTracks()[0].enabled = true;
-        pttBtn.classList.add('talking');
-        pttBtn.innerHTML = 'LIVE...';
-      }
-    }
-
-    
+        if (saved) joinShopChannel(saved.name,
