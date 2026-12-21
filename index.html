@@ -1,570 +1,219 @@
-<!DOCTYPE html>
+const SHEET_NAME = 'Catalog';
+
+function doGet(e) {
+  const initialSku = (e && e.parameter && e.parameter.sku) ? String(e.parameter.sku).trim() : '';
+  return HtmlService.createHtmlOutput(getMobileAppHtml(initialSku))
+    .setTitle('SKU & Price Checker')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+}
+
+function lookupProductJson(rawSku) {
+  const sku = String(rawSku || '').replace(/\.0$/, '').replace(/\s+/g, '').trim();
+  if (!sku) return { found: false, sku: '' };
+
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('sku_' + sku);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  if (!sheet) return { found: false, sku: sku, error: 'Sheet tab not found' };
+
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    const rowSku = String(data[i][0] || '').replace(/\.0$/, '').replace(/\s+/g, '').trim();
+    if (rowSku === sku) {
+      const res = {
+        found: true,
+        sku: rowSku,
+        name: String(data[i][1] || ''),
+        mrp: String(data[i][2] || ''),
+        sellingPrice: String(data[i][3] || '')
+      };
+      cache.put('sku_' + sku, JSON.stringify(res), 300);
+      return res;
+    }
+  }
+
+  return { found: false, sku: sku };
+}
+
+function getMobileAppHtml(initialSku) {
+  const safeSku = String(initialSku || '').replace(/['"\\<>]/g, '');
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <title>Shop SKU & Walkie-Talkie</title>
-  <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#121212">
-  <meta name="mobile-web-app-capable" content="yes">
-
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-    body, html {
+    html, body {
       width: 100%;
-      height: 100%;
-      overflow: hidden;
-      font-family: system-ui, sans-serif;
-      background: #121212;
-      user-select: none;
+      min-height: 100%;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: transparent !important;
+      overflow-x: hidden;
     }
-
-    #bgLayer {
-      position: fixed;
-      inset: 0;
-      background: url('bg.png') no-repeat center center / cover;
-      z-index: 0;
+    .wrapper { padding: 16px 14px; display: flex; justify-content: center; pointer-events: none; }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      pointer-events: auto;
+      background: linear-gradient(145deg, rgba(255,255,255,0.82), rgba(255,255,255,0.62));
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 22px;
+      padding: 18px 16px;
+      border: 1px solid rgba(255,255,255,0.9);
+      box-shadow: 0 12px 32px rgba(15,23,42,0.14);
+      text-align: center;
+    }
+    h2 { font-size: 20px; font-weight: 800; color: #0f172a; margin-bottom: 13px; }
+    .input-wrap { position: relative; margin-bottom: 11px; }
+    #skuInput {
+      width: 100%;
+      padding: 13px 14px 13px 40px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #0f172a;
+      background: rgba(255,255,255,0.85);
+      border: 1.5px solid #fff;
+      border-radius: 14px;
+      outline: none;
+    }
+    .search-icon {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      color: #64748b;
       pointer-events: none;
     }
-
-    #skuFrame {
-      position: fixed;
-      inset: 0;
+    .btn {
       width: 100%;
-      height: 100%;
-      border: none;
-      display: block;
-      background: transparent;
-      z-index: 1;
-    }
-
-    #fabContainer {
-      position: fixed;
-      bottom: 115px;
-      left: 36%;
-      transform: translateX(-50%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      z-index: 2147483647;
-      pointer-events: auto;
-    }
-
-    #statusBadge {
-      background: rgba(18, 18, 18, 0.92);
-      color: #fff;
-      font-size: 11px;
-      padding: 4px 10px;
-      border-radius: 12px;
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
-      cursor: pointer;
-    }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5252; display: inline-block; }
-    .dot.online { background: #00e676; }
-
-    #pttBtn {
-      width: 68px;
-      height: 68px;
-      border-radius: 50%;
-      border: 4px solid #ffffff;
-      background: #007bff;
-      color: white;
-      font-size: 11px;
-      font-weight: bold;
-      line-height: 1.1;
-      text-align: center;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.5);
-      touch-action: manipulation;
-      cursor: pointer;
-    }
-    #pttBtn.ready { background: #d9534f; }
-    #pttBtn.talking { background: #28a745; border-color: #c8f7c5; transform: scale(0.93); }
-
-    #setupModal {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.75);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 2147483647;
-    }
-    .modal-card {
-      background: #1e1e1e;
-      color: #fff;
-      padding: 20px;
-      border-radius: 16px;
-      width: 86%;
-      max-width: 320px;
-      text-align: center;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
-    }
-    .modal-card h3 { margin-bottom: 10px; font-size: 18px; }
-    .modal-card input {
-      width: 100%;
-      padding: 10px;
-      margin: 6px 0;
-      border-radius: 8px;
-      border: none;
+      padding: 13px 16px;
       font-size: 15px;
-      background: #2c2c2c;
-      color: #fff;
-      text-align: center;
-    }
-    .modal-card button {
-      width: 100%;
-      padding: 11px;
-      margin-top: 8px;
+      font-weight: 700;
       border: none;
-      border-radius: 8px;
-      font-size: 15px;
-      font-weight: bold;
-      color: #fff;
-      background: #007bff;
+      border-radius: 14px;
       cursor: pointer;
+      color: #fff;
+      margin-bottom: 10px;
+      transition: transform 0.08s ease;
     }
-    .modal-card button.close-btn { background: #444; margin-top: 6px; }
-    #onlineList { margin-top: 10px; font-size: 12px; color: #aaa; word-break: break-word; }
-
-    #camOverlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.94);
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: linear-gradient(180deg, #3b82f6, #1d4ed8); }
+    .btn-scan { background: linear-gradient(180deg, #34d399, #059669); }
+    #result {
       display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 2147483647;
-      padding: 16px;
+      margin-top: 11px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.92);
+      text-align: left;
+      color: #0f172a;
     }
-    #camReader { width: 100%; max-width: 360px; border-radius: 14px; overflow: hidden; }
-    .cam-controls { display: flex; gap: 12px; margin-top: 14px; }
-    .cam-btn { padding: 12px 20px; border: none; border-radius: 12px; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
-    #torchBtn { background: #374151; }
-    #torchBtn.on { background: #eab308; color: #111827; }
-    #closeCamBtn { background: #dc2626; }
+    .price { font-size: 26px; font-weight: 900; color: #15803d; margin-top: 3px; }
+    .mrp { font-size: 13px; color: #64748b; text-decoration: line-through; }
+    .not-found { color: #dc2626; font-weight: 700; font-size: 14px; }
   </style>
 </head>
 <body>
-
-  <div id="bgLayer"></div>
-
-  <iframe
-    id="skuFrame"
-    src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec"
-    allow="camera; microphone">
-  </iframe>
-
-  <div id="fabContainer">
-    <div id="statusBadge">
-      <span class="dot" id="statusDot"></span>
-      <span id="statusText">Join Radio</span>
-    </div>
-    <button id="pttBtn" class="offline" type="button">TAP TO<br>JOIN</button>
-  </div>
-
-  <div id="setupModal">
-    <div class="modal-card">
-      <h3>Shop Walkie-Talkie</h3>
-      <input type="text" id="userName" placeholder="Your Name (e.g. Floor 1)" />
-      <input type="text" id="roomName" value="MyShop" placeholder="Channel Name" />
-      <button type="button" id="connectBtn">CONNECT RADIO (15 DAYS)</button>
-      <button type="button" class="close-btn" id="forgetBtn">Switch / Forget Channel</button>
-      <button type="button" class="close-btn" id="closeSetupBtn">Close</button>
-      <div id="onlineList">Not connected yet</div>
+  <div class="wrapper">
+    <div class="card">
+      <h2>SKU &amp; Price Checker</h2>
+      <div class="input-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+          <circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" id="skuInput" placeholder="Enter SKU number" autocomplete="off" />
+      </div>
+      <button class="btn btn-primary" onclick="checkSku(true)">Check Price</button>
+      <button class="btn btn-scan" onclick="startLiveScanner()">Open Live Barcode Scanner</button>
+      <div id="result"></div>
     </div>
   </div>
-
-  <div id="camOverlay">
-    <div id="camReader"></div>
-    <div class="cam-controls">
-      <button type="button" class="cam-btn" id="torchBtn">Flash: OFF</button>
-      <button type="button" class="cam-btn" id="closeCamBtn">Close Camera</button>
-    </div>
-  </div>
-
-  <div id="audioContainer"></div>
-
   <script>
-    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
+    const resultEl = document.getElementById('result');
+    const skuInput = document.getElementById('skuInput');
+    let autoSearchTimer = null;
+    let lastSearchedSku = '';
+    let reqSeq = 0;
 
-    let parentScanner = null, isParentScanning = false, torchOn = false;
+    function showResult(res, seq) {
+      if (seq !== reqSeq) return;
+      resultEl.style.display = 'block';
+      if (!res || !res.found) {
+        resultEl.innerHTML = '<div class="not-found">No product found for SKU: ' + (res && res.sku ? res.sku : '') + '</div>';
+      } else {
+        resultEl.innerHTML =
+          '<div><strong>SKU:</strong> ' + res.sku + '</div>' +
+          '<div style="font-size:17px;font-weight:700;margin-top:3px;">' + res.name + '</div>' +
+          '<div class="price">₹' + res.sellingPrice + '</div>' +
+          '<div class="mrp">MRP: ₹' + res.mrp + '</div>';
+      }
+      skuInput.focus();
+    }
 
-    const statusBadge = document.getElementById('statusBadge');
-    const pttBtn = document.getElementById('pttBtn');
-    const setupModal = document.getElementById('setupModal');
-    const connectBtn = document.getElementById('connectBtn');
-    const forgetBtn = document.getElementById('forgetBtn');
-    const closeSetupBtn = document.getElementById('closeSetupBtn');
-    const torchBtn = document.getElementById('torchBtn');
-    const closeCamBtn = document.getElementById('closeCamBtn');
-    const statusDot = document.getElementById('statusDot');
-    const statusText = document.getElementById('statusText');
-    const onlineListEl = document.getElementById('onlineList');
-    const audioContainer = document.getElementById('audioContainer');
-    const userNameInput = document.getElementById('userName');
-    const roomNameInput = document.getElementById('roomName');
+    function checkSku(force) {
+      const sku = skuInput.value.trim();
+      if (!sku) return;
+      if (!force && sku === lastSearchedSku && resultEl.style.display === 'block') return;
+      lastSearchedSku = sku;
+      if (autoSearchTimer) { clearTimeout(autoSearchTimer); autoSearchTimer = null; }
+      const mySeq = ++reqSeq;
+      resultEl.style.display = 'block';
+      resultEl.innerHTML = '<span>Searching ' + sku + '...</span>';
+      google.script.run
+        .withSuccessHandler((res) => showResult(res, mySeq))
+        .lookupProductJson(sku);
+    }
+
+    skuInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); checkSku(true); }
+    });
+
+    skuInput.addEventListener('input', () => {
+      if (autoSearchTimer) { clearTimeout(autoSearchTimer); autoSearchTimer = null; }
+      const val = skuInput.value.trim();
+      if (!val) {
+        reqSeq++;
+        resultEl.style.display = 'none';
+        lastSearchedSku = '';
+        return;
+      }
+      autoSearchTimer = setTimeout(() => checkSku(false), 700);
+    });
+
+    function startLiveScanner() {
+      try {
+        window.parent.postMessage({ type: 'OPEN_CAMERA_SCANNER' }, '*');
+        window.top.postMessage({ type: 'OPEN_CAMERA_SCANNER' }, '*');
+      } catch (e) {}
+    }
 
     window.addEventListener('message', (event) => {
       const d = event && event.data;
-      if (
-        d === 'OPEN_CAMERA_SCANNER' ||
-        (d && typeof d === 'object' && d.type === 'OPEN_CAMERA_SCANNER') ||
-        (typeof d === 'string' && d.indexOf('OPEN_CAMERA_SCANNER') !== -1)
-      ) {
-        openParentScanner();
+      if (d && d.type === 'BARCODE_SCANNED' && d.code) {
+        skuInput.value = String(d.code).trim();
+        checkSku(true);
       }
     });
 
-    function sendSkuToFrame(code) {
-      const frame = document.getElementById('skuFrame');
-      if (!frame) return;
-      try {
-        if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'BARCODE_SCANNED', code }, '*');
-      } catch (e) {}
-      setTimeout(() => {
-        if (frame && !(frame.src || '').includes('sku=' + encodeURIComponent(code))) {
-          frame.src = APPS_SCRIPT_URL + "?sku=" + encodeURIComponent(code) + "&t=" + Date.now();
-        }
-      }, 450);
-    }
-
-    function resetTorchUi() {
-      torchOn = false;
-      torchBtn.textContent = 'Flash: OFF';
-      torchBtn.classList.remove('on');
-    }
-
-    function startCameraInstance() {
-      const readerEl = document.getElementById('camReader');
-      readerEl.innerHTML = '';
-      if (typeof Html5Qrcode === 'undefined') {
-        alert('Scanner library load nahi hui.');
-        closeParentScanner();
-        return;
-      }
-      parentScanner = new Html5Qrcode("camReader");
-      isParentScanning = true;
-      parentScanner.start(
-        { facingMode: "environment" },
-        { fps: 20, qrbox: { width: 290, height: 145 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
-        (decodedText) => {
-          const cleanCode = String(decodedText || '').trim();
-          if (!cleanCode) return;
-          closeParentScanner();
-          sendSkuToFrame(cleanCode);
-        },
-        () => {}
-      ).catch((err) => {
-        isParentScanning = false;
-        alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied'));
-        closeParentScanner();
-      });
-    }
-
-    function openParentScanner() {
-      document.getElementById('camOverlay').style.display = 'flex';
-      resetTorchUi();
-      const old = parentScanner;
-      parentScanner = null;
-      isParentScanning = false;
-      if (old) {
-        old.stop().catch(() => {}).finally(() => {
-          old.clear().catch(() => {});
-          startCameraInstance();
-        });
+    window.addEventListener('load', () => {
+      const initial = "${safeSku}";
+      if (initial) {
+        skuInput.value = initial;
+        checkSku(true);
       } else {
-        startCameraInstance();
-      }
-    }
-
-    async function toggleTorch() {
-      if (!parentScanner || !isParentScanning) return;
-      const next = !torchOn;
-      try {
-        await parentScanner.applyVideoConstraints({ advanced: [{ torch: next }] });
-        torchOn = next;
-        torchBtn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
-        torchBtn.classList.toggle('on', torchOn);
-      } catch (e) {
-        alert('Flashlight support nahi hai.');
-      }
-    }
-
-    function closeParentScanner() {
-      const old = parentScanner;
-      parentScanner = null;
-      isParentScanning = false;
-      resetTorchUi();
-      document.getElementById('camOverlay').style.display = 'none';
-      if (old) {
-        old.stop().catch(() => {}).finally(() => { old.clear().catch(() => {}); });
-      }
-    }
-
-    let db = null;
-    try {
-      const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
-      if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-      db = firebase.database();
-    } catch (e) {}
-
-    const STORAGE_KEY = 'shopWalkieSession_v1';
-    const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
-    const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
-
-    let localStream = null, peer = null, myPeerId = null, currentRoom = null;
-    let activeCalls = {}, currentRoomUsers = {};
-    let isConnected = false, isConnecting = false;
-    let wakeLock = null, roomListenerRef = null, heartbeatTimer = null;
-
-    function getDeviceId() {
-      let id = localStorage.getItem(DEVICE_ID_KEY);
-      if (!id) { id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(DEVICE_ID_KEY, id); }
-      return id;
-    }
-
-    function openSetup() {
-      setupModal.style.display = 'flex';
-      const saved = getSavedSession();
-      if (saved) {
-        if (!userNameInput.value) userNameInput.value = saved.name || '';
-        if (!roomNameInput.value) roomNameInput.value = saved.room || 'MyShop';
-      }
-    }
-    function closeSetup() { setupModal.style.display = 'none'; }
-    function saveSession(name, room) { localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, room, expiresAt: Date.now() + FIFTEEN_DAYS_MS })); }
-    function getSavedSession() {
-      try { const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return (!d || !d.expiresAt || Date.now() > d.expiresAt) ? null : d; } catch (e) { return null; }
-    }
-
-    function cleanupCalls() {
-      Object.keys(activeCalls).forEach((pid) => {
-        try { activeCalls[pid].close(); } catch (e) {}
-        delete activeCalls[pid];
-        const el = document.getElementById('audio-' + pid);
-        if (el) el.remove();
-      });
-    }
-
-    function resumeAllAudio() {
-      audioContainer.querySelectorAll('audio').forEach((a) => { if (a.paused) a.play().catch(() => {}); });
-    }
-
-    function forgetSession() {
-      const saved = getSavedSession();
-      const oldRoom = currentRoom || (saved && saved.room);
-      if (db && oldRoom && myPeerId) db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
-      localStorage.removeItem(STORAGE_KEY);
-      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
-      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-      cleanupCalls();
-      if (peer) { peer.destroy(); peer = null; }
-      currentRoom = null; currentRoomUsers = {}; isConnected = false; isConnecting = false;
-      statusDot.classList.remove('online');
-      statusText.textContent = 'Join Radio';
-      pttBtn.className = 'offline';
-      pttBtn.innerHTML = 'TAP TO<br>JOIN';
-      onlineListEl.textContent = 'Session cleared.';
-    }
-
-    async function keepScreenAwake() {
-      try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
-    }
-
-    function playBeep(freq = 880, duration = 0.05) {
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator(), gain = ctx.createGain();
-        osc.frequency.value = freq; gain.gain.value = 0.1;
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(); osc.stop(ctx.currentTime + duration);
-      } catch (e) {}
-    }
-
-    function saveAndJoin() {
-      const name = userNameInput.value.trim() || 'Staff';
-      const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
-      if (db && currentRoom && currentRoom !== room && myPeerId) db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
-      saveSession(name, room);
-      joinShopChannel(name, room);
-    }
-
-    async function ensureMic() {
-      const track = localStream && localStream.getAudioTracks()[0];
-      if (!track || track.readyState === 'ended') {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-        localStream.getAudioTracks()[0].enabled = false;
-      }
-      return localStream;
-    }
-
-    function syncPeerCalls() {
-      if (!peer || peer.destroyed || !peer.open || !currentRoom) return;
-      Object.keys(currentRoomUsers).forEach((otherId) => {
-        if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
-          const call = peer.call(otherId, localStream, { metadata: { room: currentRoom } });
-          if (call) attachCallAudio(call);
-        }
-      });
-      Object.keys(activeCalls).forEach((pid) => {
-        if (!currentRoomUsers[pid]) {
-          try { activeCalls[pid].close(); } catch (e) {}
-          delete activeCalls[pid];
-          const el = document.getElementById('audio-' + pid);
-          if (el) el.remove();
-        }
-      });
-    }
-
-    function startHeartbeat(name, room) {
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
-      heartbeatTimer = setInterval(async () => {
-        try {
-          await ensureMic();
-          resumeAllAudio();
-          if (!peer || peer.destroyed) { joinShopChannel(name, room); return; }
-          if (peer.disconnected) peer.reconnect();
-          syncPeerCalls();
-        } catch (e) {}
-      }, 10000);
-    }
-
-    async function joinShopChannel(name, room) {
-      if (isConnecting) return;
-      isConnecting = true;
-      closeSetup();
-      statusText.textContent = 'Connecting...';
-      await keepScreenAwake();
-
-      const normalizedRoom = room.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
-      currentRoom = normalizedRoom;
-
-      try { await ensureMic(); } catch (e) {
-        isConnecting = false;
-        statusText.textContent = 'Tap to Enable Mic';
-        alert('Mic permission allow kara.');
-        return;
-      }
-
-      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
-      cleanupCalls();
-      if (peer) { peer.destroy(); peer = null; }
-
-      peer = new Peer(getDeviceId(), {
-        config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] }
-      });
-
-      peer.on('call', (call) => {
-        if (!call.metadata || call.metadata.room !== currentRoom) { call.close(); return; }
-        call.answer(localStream);
-        attachCallAudio(call);
-      });
-
-      peer.on('disconnected', () => {
-        statusDot.classList.remove('online');
-        statusText.textContent = 'Reconnecting...';
-        setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); }, 1000);
-      });
-
-      peer.on('error', (err) => {
-        isConnecting = false;
-        if (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error') {
-          setTimeout(() => joinShopChannel(name, normalizedRoom), 2000);
-        }
-      });
-
-      peer.on('open', (id) => {
-        myPeerId = id;
-        isConnected = true;
-        isConnecting = false;
-
-        if (db) {
-          const roomRef = db.ref('rooms/' + normalizedRoom);
-          roomListenerRef = roomRef;
-          const myRef = roomRef.child(id);
-          myRef.set({ name, room: normalizedRoom, joinedAt: Date.now() });
-          myRef.onDisconnect().remove();
-
-          roomRef.on('value', (snap) => {
-            currentRoomUsers = snap.val() || {};
-            const ids = Object.keys(currentRoomUsers);
-            const names = ids.map(pid => currentRoomUsers[pid].name).join(', ');
-            statusText.textContent = `${ids.length} online`;
-            onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${ids.length}): ${names}`;
-            syncPeerCalls();
-          });
-        }
-
-        statusDot.classList.add('online');
-        pttBtn.classList.remove('offline');
-        pttBtn.classList.add('ready');
-        pttBtn.innerHTML = 'HOLD<br>TALK';
-
-        startHeartbeat(name, normalizedRoom);
-      });
-    }
-
-    function attachCallAudio(call) {
-      if (activeCalls[call.peer]) { try { activeCalls[call.peer].close(); } catch (e) {} }
-      activeCalls[call.peer] = call;
-      call.on('stream', (remoteStream) => {
-        if (!currentRoomUsers[call.peer]) return;
-        let audioEl = document.getElementById('audio-' + call.peer);
-        if (!audioEl) {
-          audioEl = document.createElement('audio');
-          audioEl.id = 'audio-' + call.peer;
-          audioEl.autoplay = true;
-          audioEl.playsInline = true;
-          audioContainer.appendChild(audioEl);
-        }
-        audioEl.srcObject = remoteStream;
-        audioEl.play().catch(() => {});
-      });
-      call.on('close', () => {
-        delete activeCalls[call.peer];
-        const el = document.getElementById('audio-' + call.peer);
-        if (el) el.remove();
-      });
-    }
-
-    statusBadge.addEventListener('click', openSetup);
-    connectBtn.addEventListener('click', saveAndJoin);
-    forgetBtn.addEventListener('click', forgetSession);
-    closeSetupBtn.addEventListener('click', closeSetup);
-    torchBtn.addEventListener('click', toggleTorch);
-    closeCamBtn.addEventListener('click', closeParentScanner);
-
-    pttBtn.addEventListener('click', () => {
-      resumeAllAudio();
-      if (!isConnected) {
-        const saved = getSavedSession();
-        if (saved) joinShopChannel(saved.name, saved.room);
-        else openSetup();
+        skuInput.focus();
       }
     });
-
-    pttBtn.addEventListener('pointerdown', (e) => {
-      if (!isConnected) return;
-      e.preventDefault();
-      resumeAllAudio();
-      if (localStream && localStream.getAudioTracks()[0]) {
-        playBeep(900, 0.05);
-        localStream.getAudioTracks()[0].enabled = true;
-        pttBtn.classList.add('talking');
-        pttBtn.innerHTML = 'LIVE...';
-      }
-    });
-
-    function stopTalking() {
-      if (!isConnected) return;
-      if (localStream && localStream.getAudioTracks()[0]) {
-        localStream.getAudioTr
+  </script>
+</body>
+</html>`;
+}
