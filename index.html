@@ -42,6 +42,21 @@
       z-index: 1;
     }
 
+    #errBar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      background: #dc2626;
+      color: #fff;
+      font-size: 11px;
+      padding: 6px 10px;
+      text-align: center;
+      z-index: 2147483647;
+      display: none;
+      word-break: break-word;
+    }
+
     #fabContainer {
       position: fixed;
       bottom: 115px;
@@ -50,7 +65,7 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      z-index: 2147483647;
+      z-index: 2147483646;
       pointer-events: auto;
     }
 
@@ -58,7 +73,7 @@
       background: rgba(18, 18, 18, 0.92);
       color: #fff;
       font-size: 11px;
-      padding: 4px 10px;
+      padding: 5px 10px;
       border-radius: 12px;
       margin-bottom: 6px;
       display: flex;
@@ -157,6 +172,7 @@
 </head>
 <body>
 
+  <div id="errBar" onclick="this.style.display='none'"></div>
   <div id="bgLayer"></div>
 
   <iframe
@@ -170,7 +186,7 @@
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
     </div>
-    <button id="pttBtn" class="offline" type="button" onclick="openSetup()">TAP TO<br>JOIN</button>
+    <button id="pttBtn" class="offline" type="button" onclick="handlePttClick()">TAP TO<br>JOIN</button>
   </div>
 
   <div id="setupModal">
@@ -196,12 +212,19 @@
   <div id="audioContainer"></div>
 
   <script>
+    function showErr(msg) {
+      const bar = document.getElementById('errBar');
+      if (!bar) return;
+      bar.textContent = String(msg || 'Error');
+      bar.style.display = 'block';
+    }
+
     window.addEventListener('error', (e) => {
-      alert('ERR: ' + (e && e.message ? e.message : 'Script error'));
+      showErr('ERR: ' + (e && e.message ? e.message : 'Script error'));
     });
     window.addEventListener('unhandledrejection', (e) => {
       const r = e && e.reason;
-      alert('PROMISE ERR: ' + (r && r.message ? r.message : String(r || 'Error')));
+      showErr('PROMISE: ' + (r && r.message ? r.message : String(r || 'Error')));
     });
 
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
@@ -244,7 +267,7 @@
       const readerEl = document.getElementById('camReader');
       readerEl.innerHTML = '';
       if (typeof Html5Qrcode === 'undefined') {
-        alert('Scanner library load nahi hui.');
+        showErr('Scanner library load nahi hui.');
         closeParentScanner();
         return;
       }
@@ -263,7 +286,7 @@
         () => {}
       ).catch((err) => {
         isParentScanning = false;
-        alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied'));
+        showErr('Camera: ' + (err && err.message ? err.message : 'Permission denied'));
         closeParentScanner();
       });
     }
@@ -285,7 +308,7 @@
           startCameraInstance();
         }
       } catch (e) {
-        alert('SCAN OPEN ERR: ' + e.message);
+        showErr('SCAN OPEN: ' + e.message);
       }
     }
 
@@ -300,7 +323,7 @@
         btn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
         btn.classList.toggle('on', torchOn);
       } catch (e) {
-        alert('Flashlight support nahi hai.');
+        showErr('Flashlight support nahi hai.');
       }
     }
 
@@ -325,7 +348,9 @@
           if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
           db = firebase.database();
         }
-      } catch (e) {}
+      } catch (e) {
+        showErr('Firebase: ' + e.message);
+      }
       return db;
     }
 
@@ -414,17 +439,13 @@
     }
 
     function openSetup() {
-      try {
-        setupModal.style.display = 'flex';
-        const saved = getSavedSession();
-        if (saved) {
-          if (!userNameInput.value) userNameInput.value = saved.name || '';
-          if (!roomNameInput.value) roomNameInput.value = saved.room || 'MyShop';
-        }
-        resetInactivityTimer();
-      } catch (e) {
-        alert('MODAL ERR: ' + e.message);
+      setupModal.style.display = 'flex';
+      const saved = getSavedSession();
+      if (saved) {
+        if (!userNameInput.value) userNameInput.value = saved.name || '';
+        if (!roomNameInput.value) roomNameInput.value = saved.room || 'MyShop';
       }
+      resetInactivityTimer();
     }
     function closeSetup() { setupModal.style.display = 'none'; resetInactivityTimer(); }
     function saveSession(name, room) { localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, room, expiresAt: Date.now() + FIFTEEN_DAYS_MS })); }
@@ -541,7 +562,7 @@
       try { await ensureMic(); } catch (e) {
         isConnecting = false;
         statusText.textContent = 'Tap to Enable Mic';
-        alert('Mic permission allow kara.');
+        showErr('Mic permission allow kara.');
         return;
       }
 
@@ -551,7 +572,8 @@
 
       if (typeof Peer === 'undefined') {
         isConnecting = false;
-        statusText.textContent = 'PeerJS loading...';
+        statusText.textContent = 'PeerJS missing';
+        showErr('PeerJS CDN load nahi zala.');
         return;
       }
 
@@ -565,17 +587,4 @@
         attachCallAudio(call);
       });
 
-      peer.on('disconnected', () => {
-        statusDot.classList.remove('online');
-        statusText.textContent = 'Reconnecting...';
-        setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); }, 1000);
-      });
-
-      peer.on('error', (err) => {
-        isConnecting = false;
-        if (err && err.type === 'unavailable-id') {
-          useFallbackPeerId = true;
-          setTimeout(() => joinShopChannel(name, normalizedRoom), 800);
-          return;
-        }
-        if (err && (err.type === 'network' || err.type === 'server-error')
+      peer
