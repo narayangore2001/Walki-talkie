@@ -311,7 +311,7 @@
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
-    const IDLE_REFRESH_MS = 60 * 1000;
+    const IDLE_FRAME_REFRESH_MS = 60 * 1000;
 
     const pttBtn = document.getElementById('pttBtn');
     const statusDot = document.getElementById('statusDot');
@@ -326,7 +326,7 @@
     let activeCalls = {}, currentRoomUsers = {};
     let isConnected = false, isConnecting = false;
     let wakeLock = null, roomListenerRef = null, heartbeatTimer = null;
-    let idleTimer = null, isReloading = false;
+    let idleTimer = null;
 
     function isIncomingAudioPlaying() {
       const audios = audioContainer.querySelectorAll('audio');
@@ -349,35 +349,19 @@
 
     function resetInactivityTimer() {
       if (idleTimer) clearTimeout(idleTimer);
-      if (isReloading) return;
       idleTimer = setTimeout(() => {
         if (isBusyForRefresh()) {
           resetInactivityTimer();
           return;
         }
-        performSafeReload();
-      }, IDLE_REFRESH_MS);
-    }
-
-    function performSafeReload() {
-      if (isReloading) return;
-      isReloading = true;
-      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
-      cleanupCalls();
-      if (currentRoom && myPeerId) {
-        try { db.ref('rooms/' + currentRoom + '/' + myPeerId).remove(); } catch (e) {}
-      }
-      if (peer) {
-        try { peer.destroy(); } catch (e) {}
-        peer = null;
-      }
-      const finishReload = () => location.reload();
-      if (parentScanner && isParentScanning) {
-        parentScanner.stop().finally(finishReload);
-      } else {
-        finishReload();
-      }
+        // Reload only the SKU iframe so Walkie-Talkie stays connected
+        const frame = document.getElementById('skuFrame');
+        if (frame) {
+          frame.src = APPS_SCRIPT_URL + "?t=" + Date.now();
+        }
+        syncPeerCalls();
+        resetInactivityTimer();
+      }, IDLE_FRAME_REFRESH_MS);
     }
 
     function getDeviceId() {
@@ -574,4 +558,22 @@
           audioContainer.appendChild(audioEl);
         }
         audioEl.srcObject = remoteStream;
-        audioEl.play().
+        audioEl.play().catch(() => {});
+      });
+      call.on('close', () => {
+        delete activeCalls[call.peer];
+        const el = document.getElementById('audio-' + call.peer);
+        if (el) el.remove();
+      });
+    }
+
+    function startTalking(e) {
+      e.preventDefault();
+      resetInactivityTimer();
+      resumeAllAudio();
+      if (!isConnected) {
+        const saved = getSavedSession();
+        if (saved) joinShopChannel(saved.name, saved.room);
+        else openSetup();
+        return;
+      }
