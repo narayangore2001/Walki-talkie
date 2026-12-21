@@ -51,19 +51,20 @@
       flex-direction: column;
       align-items: center;
       z-index: 9999;
+      pointer-events: auto;
     }
 
     #statusBadge {
-      background: rgba(18, 18, 18, 0.88);
+      background: rgba(18, 18, 18, 0.9);
       color: #fff;
       font-size: 11px;
-      padding: 3px 8px;
+      padding: 4px 10px;
       border-radius: 12px;
       margin-bottom: 6px;
       display: flex;
       align-items: center;
       gap: 5px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
       cursor: pointer;
     }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5252; display: inline-block; }
@@ -81,7 +82,7 @@
       line-height: 1.1;
       text-align: center;
       box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-      touch-action: none;
+      touch-action: manipulation;
       cursor: pointer;
       transition: transform 0.08s ease, background 0.12s ease;
     }
@@ -92,7 +93,7 @@
     #setupModal {
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.65);
+      background: rgba(0,0,0,0.68);
       display: none;
       align-items: center;
       justify-content: center;
@@ -169,7 +170,7 @@
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
     </div>
-    <button id="pttBtn" class="offline">TAP TO<br>JOIN</button>
+    <button id="pttBtn" class="offline" type="button">TAP TO<br>JOIN</button>
   </div>
 
   <div id="setupModal">
@@ -177,9 +178,9 @@
       <h3>Shop Walkie-Talkie</h3>
       <input type="text" id="userName" placeholder="Your Name (e.g. Floor 1)" />
       <input type="text" id="roomName" value="MyShop" placeholder="Channel Name" />
-      <button onclick="saveAndJoin()">CONNECT RADIO (15 DAYS)</button>
-      <button class="close-btn" onclick="forgetSession()">Switch / Forget Channel</button>
-      <button class="close-btn" onclick="closeSetup()">Close</button>
+      <button type="button" onclick="saveAndJoin()">CONNECT RADIO (15 DAYS)</button>
+      <button type="button" class="close-btn" onclick="forgetSession()">Switch / Forget Channel</button>
+      <button type="button" class="close-btn" onclick="closeSetup()">Close</button>
       <div id="onlineList">Not connected yet</div>
     </div>
   </div>
@@ -187,8 +188,8 @@
   <div id="camOverlay">
     <div id="camReader"></div>
     <div class="cam-controls">
-      <button class="cam-btn" id="torchBtn" onclick="toggleTorch()">Flash: OFF</button>
-      <button class="cam-btn" id="closeCamBtn" onclick="closeParentScanner()">Close Camera</button>
+      <button type="button" class="cam-btn" id="torchBtn" onclick="toggleTorch()">Flash: OFF</button>
+      <button type="button" class="cam-btn" id="closeCamBtn" onclick="closeParentScanner()">Close Camera</button>
     </div>
   </div>
 
@@ -202,7 +203,13 @@
     window.addEventListener('message', (event) => {
       resetInactivityTimer();
       const d = event && event.data;
-      if (d === 'OPEN_CAMERA_SCANNER' || (d && d.type === 'OPEN_CAMERA_SCANNER')) openParentScanner();
+      if (
+        d === 'OPEN_CAMERA_SCANNER' ||
+        (d && typeof d === 'object' && d.type === 'OPEN_CAMERA_SCANNER') ||
+        (typeof d === 'string' && d.indexOf('OPEN_CAMERA_SCANNER') !== -1)
+      ) {
+        openParentScanner();
+      }
     });
 
     function sendSkuToFrame(code) {
@@ -225,13 +232,15 @@
       btn.classList.remove('on');
     }
 
-    function openParentScanner() {
-      const overlay = document.getElementById('camOverlay');
-      overlay.style.display = 'flex';
-      resetTorchUi();
-      resetInactivityTimer();
-      if (typeof Html5Qrcode === 'undefined') { alert('Scanner library load nahi hui.'); closeParentScanner(); return; }
-      if (!parentScanner) parentScanner = new Html5Qrcode("camReader");
+    function startCameraInstance() {
+      const readerEl = document.getElementById('camReader');
+      readerEl.innerHTML = '';
+      if (typeof Html5Qrcode === 'undefined') {
+        alert('Scanner library load nahi hui.');
+        closeParentScanner();
+        return;
+      }
+      parentScanner = new Html5Qrcode("camReader");
       isParentScanning = true;
       parentScanner.start(
         { facingMode: "environment" },
@@ -245,9 +254,27 @@
         },
         () => {}
       ).catch((err) => {
+        isParentScanning = false;
         alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied'));
         closeParentScanner();
       });
+    }
+
+    function openParentScanner() {
+      document.getElementById('camOverlay').style.display = 'flex';
+      resetTorchUi();
+      resetInactivityTimer();
+      const old = parentScanner;
+      parentScanner = null;
+      isParentScanning = false;
+      if (old) {
+        old.stop().catch(() => {}).finally(() => {
+          old.clear().catch(() => {});
+          startCameraInstance();
+        });
+      } else {
+        startCameraInstance();
+      }
     }
 
     async function toggleTorch() {
@@ -266,24 +293,28 @@
     }
 
     function closeParentScanner() {
-      const overlay = document.getElementById('camOverlay');
+      const old = parentScanner;
+      parentScanner = null;
+      isParentScanning = false;
       resetTorchUi();
-      if (parentScanner && isParentScanning) {
-        parentScanner.stop().finally(() => { isParentScanning = false; overlay.style.display = 'none'; resetInactivityTimer(); });
-      } else {
-        overlay.style.display = 'none';
-        resetInactivityTimer();
+      document.getElementById('camOverlay').style.display = 'none';
+      resetInactivityTimer();
+      if (old) {
+        old.stop().catch(() => {}).finally(() => { old.clear().catch(() => {}); });
       }
     }
 
-    const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.database();
+    let db = null;
+    try {
+      const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
+      if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+      db = firebase.database();
+    } catch (e) {}
 
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
-    const IDLE_REFRESH_MS = 60 * 1000;
+    const IDLE_FRAME_REFRESH_MS = 60 * 1000;
 
     const pttBtn = document.getElementById('pttBtn');
     const statusDot = document.getElementById('statusDot');
@@ -298,47 +329,45 @@
     let activeCalls = {}, currentRoomUsers = {};
     let isConnected = false, isConnecting = false;
     let wakeLock = null, roomListenerRef = null, heartbeatTimer = null;
-    let idleTimer = null, isReloading = false;
+    let idleTimer = null;
+
+    function isIncomingAudioPlaying() {
+      const audios = audioContainer.querySelectorAll('audio');
+      for (let i = 0; i < audios.length; i++) {
+        const a = audios[i];
+        if (a.srcObject && !a.paused && !a.ended && a.readyState > 2) return true;
+      }
+      return false;
+    }
 
     function isBusyForRefresh() {
       return (
         isParentScanning ||
         setupModal.style.display === 'flex' ||
-        pttBtn.classList.contains('talking')
+        pttBtn.classList.contains('talking') ||
+        isIncomingAudioPlaying()
       );
     }
 
     function resetInactivityTimer() {
       if (idleTimer) clearTimeout(idleTimer);
-      if (isReloading) return;
       idleTimer = setTimeout(() => {
         if (isBusyForRefresh()) {
           resetInactivityTimer();
           return;
         }
-        performSafeReload();
-      }, IDLE_REFRESH_MS);
-    }
-
-    function performSafeReload() {
-      if (isReloading) return;
-      isReloading = true;
-      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
-      cleanupCalls();
-      if (currentRoom && myPeerId) {
-        try { db.ref('rooms/' + currentRoom + '/' + myPeerId).remove(); } catch (e) {}
-      }
-      if (peer) {
-        try { peer.destroy(); } catch (e) {}
-        peer = null;
-      }
-      const finishReload = () => location.reload();
-      if (parentScanner && isParentScanning) {
-        parentScanner.stop().finally(finishReload);
-      } else {
-        finishReload();
-      }
+        const frame = document.getElementById('skuFrame');
+        if (frame) {
+          frame.src = APPS_SCRIPT_URL + "?t=" + Date.now();
+        }
+        const saved = getSavedSession();
+        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
+          joinShopChannel(saved.name, saved.room);
+        } else {
+          syncPeerCalls();
+        }
+        resetInactivityTimer();
+      }, IDLE_FRAME_REFRESH_MS);
     }
 
     function getDeviceId() {
@@ -347,7 +376,15 @@
       return id;
     }
 
-    function openSetup() { setupModal.style.display = 'flex'; resetInactivityTimer(); }
+    function openSetup() {
+      setupModal.style.display = 'flex';
+      const saved = getSavedSession();
+      if (saved) {
+        if (!userNameInput.value) userNameInput.value = saved.name || '';
+        if (!roomNameInput.value) roomNameInput.value = saved.room || 'MyShop';
+      }
+      resetInactivityTimer();
+    }
     function closeSetup() { setupModal.style.display = 'none'; resetInactivityTimer(); }
     function saveSession(name, room) { localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, room, expiresAt: Date.now() + FIFTEEN_DAYS_MS })); }
     function getSavedSession() {
@@ -370,7 +407,7 @@
     function forgetSession() {
       const saved = getSavedSession();
       const oldRoom = currentRoom || (saved && saved.room);
-      if (oldRoom && myPeerId) db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
+      if (db && oldRoom && myPeerId) db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
       localStorage.removeItem(STORAGE_KEY);
       if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
@@ -402,7 +439,7 @@
     function saveAndJoin() {
       const name = userNameInput.value.trim() || 'Staff';
       const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
-      if (currentRoom && currentRoom !== room && myPeerId) db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
+      if (db && currentRoom && currentRoom !== room && myPeerId) db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
       saveSession(name, room);
       joinShopChannel(name, room);
       resetInactivityTimer();
@@ -497,25 +534,27 @@
         isConnected = true;
         isConnecting = false;
 
-        const roomRef = db.ref('rooms/' + normalizedRoom);
-        roomListenerRef = roomRef;
-        const myRef = roomRef.child(id);
-        myRef.set({ name, room: normalizedRoom, joinedAt: Date.now() });
-        myRef.onDisconnect().remove();
+        if (db) {
+          const roomRef = db.ref('rooms/' + normalizedRoom);
+          roomListenerRef = roomRef;
+          const myRef = roomRef.child(id);
+          myRef.set({ name, room: normalizedRoom, joinedAt: Date.now() });
+          myRef.onDisconnect().remove();
+
+          roomRef.on('value', (snap) => {
+            currentRoomUsers = snap.val() || {};
+            const ids = Object.keys(currentRoomUsers);
+            const names = ids.map(pid => currentRoomUsers[pid].name).join(', ');
+            statusText.textContent = `${ids.length} online`;
+            onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${ids.length}): ${names}`;
+            syncPeerCalls();
+          });
+        }
 
         statusDot.classList.add('online');
         pttBtn.classList.remove('offline');
         pttBtn.classList.add('ready');
         pttBtn.innerHTML = 'HOLD<br>TALK';
-
-        roomRef.on('value', (snap) => {
-          currentRoomUsers = snap.val() || {};
-          const ids = Object.keys(currentRoomUsers);
-          const names = ids.map(pid => currentRoomUsers[pid].name).join(', ');
-          statusText.textContent = `${ids.length} online`;
-          onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${ids.length}): ${names}`;
-          syncPeerCalls();
-        });
 
         startHeartbeat(name, normalizedRoom);
       });
@@ -532,37 +571,4 @@
           audioEl.id = 'audio-' + call.peer;
           audioEl.autoplay = true;
           audioEl.playsInline = true;
-          audioContainer.appendChild(audioEl);
-        }
-        audioEl.srcObject = remoteStream;
-        audioEl.play().catch(() => {});
-      });
-      call.on('close', () => {
-        delete activeCalls[call.peer];
-        const el = document.getElementById('audio-' + call.peer);
-        if (el) el.remove();
-      });
-    }
-
-    function startTalking(e) {
-      e.preventDefault();
-      resetInactivityTimer();
-      resumeAllAudio();
-      if (!isConnected) {
-        const saved = getSavedSession();
-        if (saved) joinShopChannel(saved.name, saved.room);
-        else openSetup();
-        return;
-      }
-      if (localStream && localStream.getAudioTracks()[0]) {
-        playBeep(900, 0.05);
-        localStream.getAudioTracks()[0].enabled = true;
-        pttBtn.classList.add('talking');
-        pttBtn.innerHTML = 'LIVE...';
-      }
-    }
-
-    function stopTalking(e) {
-      e.preventDefault();
-      if (isConnected && localStream && localStream.getAudioTracks()[0]) {
-        localStream.getAudioTracks()[0]
+          au
