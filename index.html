@@ -170,7 +170,7 @@
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
     </div>
-    <button id="pttBtn" class="offline" type="button">TAP TO<br>JOIN</button>
+    <button id="pttBtn" class="offline" type="button" onclick="openSetup()">TAP TO<br>JOIN</button>
   </div>
 
   <div id="setupModal">
@@ -196,6 +196,14 @@
   <div id="audioContainer"></div>
 
   <script>
+    window.addEventListener('error', (e) => {
+      alert('ERR: ' + (e && e.message ? e.message : 'Script error'));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const r = e && e.reason;
+      alert('PROMISE ERR: ' + (r && r.message ? r.message : String(r || 'Error')));
+    });
+
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
 
     let parentScanner = null, isParentScanning = false, torchOn = false;
@@ -261,19 +269,23 @@
     }
 
     function openParentScanner() {
-      document.getElementById('camOverlay').style.display = 'flex';
-      resetTorchUi();
-      resetInactivityTimer();
-      const old = parentScanner;
-      parentScanner = null;
-      isParentScanning = false;
-      if (old) {
-        old.stop().catch(() => {}).finally(() => {
-          old.clear().catch(() => {});
+      try {
+        document.getElementById('camOverlay').style.display = 'flex';
+        resetTorchUi();
+        resetInactivityTimer();
+        const old = parentScanner;
+        parentScanner = null;
+        isParentScanning = false;
+        if (old) {
+          old.stop().catch(() => {}).finally(() => {
+            old.clear().catch(() => {});
+            startCameraInstance();
+          });
+        } else {
           startCameraInstance();
-        });
-      } else {
-        startCameraInstance();
+        }
+      } catch (e) {
+        alert('SCAN OPEN ERR: ' + e.message);
       }
     }
 
@@ -402,13 +414,17 @@
     }
 
     function openSetup() {
-      setupModal.style.display = 'flex';
-      const saved = getSavedSession();
-      if (saved) {
-        if (!userNameInput.value) userNameInput.value = saved.name || '';
-        if (!roomNameInput.value) roomNameInput.value = saved.room || 'MyShop';
+      try {
+        setupModal.style.display = 'flex';
+        const saved = getSavedSession();
+        if (saved) {
+          if (!userNameInput.value) userNameInput.value = saved.name || '';
+          if (!roomNameInput.value) roomNameInput.value = saved.room || 'MyShop';
+        }
+        resetInactivityTimer();
+      } catch (e) {
+        alert('MODAL ERR: ' + e.message);
       }
-      resetInactivityTimer();
     }
     function closeSetup() { setupModal.style.display = 'none'; resetInactivityTimer(); }
     function saveSession(name, room) { localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, room, expiresAt: Date.now() + FIFTEEN_DAYS_MS })); }
@@ -562,22 +578,4 @@
           setTimeout(() => joinShopChannel(name, normalizedRoom), 800);
           return;
         }
-        if (err && (err.type === 'network' || err.type === 'server-error')) {
-          setTimeout(() => joinShopChannel(name, normalizedRoom), 2000);
-        }
-      });
-
-      peer.on('open', (id) => {
-        myPeerId = id;
-        isConnected = true;
-        isConnecting = false;
-
-        const database = getDb();
-        if (database) {
-          const roomRef = database.ref('rooms/' + normalizedRoom);
-          roomListenerRef = roomRef;
-          const myRef = roomRef.child(id);
-          myRef.set({ name, room: normalizedRoom, joinedAt: Date.now() });
-          myRef.onDisconnect().remove();
-
-     
+        if (err && (err.type === 'network' || err.type === 'server-error')
