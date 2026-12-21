@@ -527,14 +527,18 @@
     pttBtn.addEventListener("pointercancel", stopTalk);
     pttBtn.addEventListener("pointerleave", stopTalk);
 
-    // --- Barcode Scanner Bridge ---
+    // --- Barcode Scanner Bridge (From Apps Script button) ---
     let scanner = null;
     let isScanning = false;
     let torchOn = false;
 
     window.addEventListener("message", (event) => {
       const d = event && event.data;
-      if (d === "OPEN_CAMERA_SCANNER" || (d && d.type === "OPEN_CAMERA_SCANNER")) {
+      if (
+        d === "OPEN_CAMERA_SCANNER" ||
+        (d && typeof d === "object" && d.type === "OPEN_CAMERA_SCANNER") ||
+        (typeof d === "string" && d.indexOf("OPEN_CAMERA_SCANNER") !== -1)
+      ) {
         openScanner();
       }
     });
@@ -566,23 +570,37 @@
         return;
       }
 
-      scanner = new Html5Qrcode("camReader");
-      isScanning = true;
-      scanner.start(
-        { facingMode: "environment" },
-        { fps: 18, qrbox: { width: 280, height: 140 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
-        (text) => {
-          const clean = String(text || "").trim();
-          if (!clean) return;
+      const old = scanner;
+      scanner = null;
+      isScanning = false;
+      const startNow = () => {
+        scanner = new Html5Qrcode("camReader");
+        isScanning = true;
+        scanner.start(
+          { facingMode: "environment" },
+          { fps: 18, qrbox: { width: 280, height: 140 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
+          (text) => {
+            const clean = String(text || "").trim();
+            if (!clean) return;
+            closeScanner();
+            sendSkuToFrame(clean);
+          },
+          () => {}
+        ).catch((err) => {
+          isScanning = false;
+          showErr("Camera: " + (err && err.message ? err.message : "Permission denied"));
           closeScanner();
-          sendSkuToFrame(clean);
-        },
-        () => {}
-      ).catch((err) => {
-        isScanning = false;
-        showErr("Camera: " + (err && err.message ? err.message : "Permission denied"));
-        closeScanner();
-      });
+        });
+      };
+
+      if (old) {
+        old.stop().catch(() => {}).finally(() => {
+          old.clear().catch(() => {});
+          startNow();
+        });
+      } else {
+        startNow();
+      }
     }
 
     async function toggleTorch() {
