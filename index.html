@@ -47,7 +47,7 @@
       top: 8px;
       left: 8px;
       right: 8px;
-      background: rgba(0, 0, 0, 0.72);
+      background: rgba(0, 0, 0, 0.75);
       color: #a7f3d0;
       font-size: 11px;
       padding: 4px 8px;
@@ -69,6 +69,18 @@
       align-items: center;
       z-index: 2147483647;
       pointer-events: auto;
+    }
+
+    #directScanBtn {
+      margin-bottom: 6px;
+      padding: 6px 12px;
+      border-radius: 12px;
+      border: none;
+      background: #059669;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
     }
 
     #statusBadge {
@@ -182,6 +194,7 @@
   </iframe>
 
   <div id="fabContainer">
+    <button type="button" id="directScanBtn">SCAN</button>
     <div id="statusBadge">
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
@@ -221,6 +234,7 @@
 
     let parentScanner = null, isParentScanning = false, torchOn = false;
 
+    const directScanBtn = document.getElementById('directScanBtn');
     const statusBadge = document.getElementById('statusBadge');
     const pttBtn = document.getElementById('pttBtn');
     const setupModal = document.getElementById('setupModal');
@@ -555,17 +569,4 @@
           audioEl = document.createElement('audio');
           audioEl.id = 'audio-' + call.peer;
           audioEl.autoplay = true;
-          audioEl.playsInline = true;
-          audioContainer.appendChild(audioEl);
-        }
-        audioEl.srcObject = remoteStream;
-        audioEl.play().catch(() => {});
-      });
-      call.on('close', () => {
-        delete activeCalls[call.peer];
-        const el = document.getElementById('audio-' + call.peer);
-        if (el) el.remove();
-      });
-    }
-
-    status
+          
