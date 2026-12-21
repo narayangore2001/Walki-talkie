@@ -42,23 +42,6 @@
       z-index: 1;
     }
 
-    #dbgBar {
-      position: fixed;
-      top: 8px;
-      left: 8px;
-      right: 8px;
-      background: rgba(0, 0, 0, 0.75);
-      color: #a7f3d0;
-      font-size: 11px;
-      padding: 4px 8px;
-      border-radius: 8px;
-      z-index: 2147483647;
-      pointer-events: none;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
     #fabContainer {
       position: fixed;
       bottom: 115px;
@@ -69,18 +52,6 @@
       align-items: center;
       z-index: 2147483647;
       pointer-events: auto;
-    }
-
-    #directScanBtn {
-      margin-bottom: 6px;
-      padding: 6px 12px;
-      border-radius: 12px;
-      border: none;
-      background: #059669;
-      color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
     }
 
     #statusBadge {
@@ -185,7 +156,6 @@
 <body>
 
   <div id="bgLayer"></div>
-  <div id="dbgBar">Ready</div>
 
   <iframe
     id="skuFrame"
@@ -194,7 +164,6 @@
   </iframe>
 
   <div id="fabContainer">
-    <button type="button" id="directScanBtn">SCAN</button>
     <div id="statusBadge">
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
@@ -226,15 +195,9 @@
 
   <script>
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
-    const dbgBar = document.getElementById('dbgBar');
-    function logDbg(msg) { dbgBar.textContent = msg; }
-
-    window.addEventListener('error', (e) => logDbg('ERR: ' + (e.message || 'script')));
-    window.addEventListener('unhandledrejection', (e) => logDbg('REJ: ' + (e.reason && e.reason.message ? e.reason.message : 'promise')));
 
     let parentScanner = null, isParentScanning = false, torchOn = false;
 
-    const directScanBtn = document.getElementById('directScanBtn');
     const statusBadge = document.getElementById('statusBadge');
     const pttBtn = document.getElementById('pttBtn');
     const setupModal = document.getElementById('setupModal');
@@ -257,7 +220,6 @@
         (d && typeof d === 'object' && d.type === 'OPEN_CAMERA_SCANNER') ||
         (typeof d === 'string' && d.indexOf('OPEN_CAMERA_SCANNER') !== -1)
       ) {
-        logDbg('MSG: OPEN_CAMERA_SCANNER');
         openParentScanner();
       }
     });
@@ -285,27 +247,25 @@
       const readerEl = document.getElementById('camReader');
       readerEl.innerHTML = '';
       if (typeof Html5Qrcode === 'undefined') {
-        logDbg('CAM: Html5Qrcode missing');
+        alert('Scanner library load nahi hui.');
         closeParentScanner();
         return;
       }
       parentScanner = new Html5Qrcode("camReader");
       isParentScanning = true;
-      logDbg('CAM: starting...');
       parentScanner.start(
         { facingMode: "environment" },
         { fps: 20, qrbox: { width: 290, height: 145 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
         (decodedText) => {
           const cleanCode = String(decodedText || '').trim();
           if (!cleanCode) return;
-          logDbg('SCANNED: ' + cleanCode);
           closeParentScanner();
           sendSkuToFrame(cleanCode);
         },
         () => {}
       ).catch((err) => {
         isParentScanning = false;
-        logDbg('CAM ERR: ' + (err && err.message ? err.message : 'denied'));
+        alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied'));
         closeParentScanner();
       });
     }
@@ -335,7 +295,7 @@
         torchBtn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
         torchBtn.classList.toggle('on', torchOn);
       } catch (e) {
-        logDbg('TORCH: unsupported');
+        alert('Flashlight support nahi hai.');
       }
     }
 
@@ -355,9 +315,7 @@
       const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
       if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
       db = firebase.database();
-    } catch (e) {
-      logDbg('FB ERR: ' + (e.message || 'init'));
-    }
+    } catch (e) {}
 
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
@@ -375,7 +333,6 @@
     }
 
     function openSetup() {
-      logDbg('MODAL: open');
       setupModal.style.display = 'flex';
       const saved = getSavedSession();
       if (saved) {
@@ -486,7 +443,6 @@
       isConnecting = true;
       closeSetup();
       statusText.textContent = 'Connecting...';
-      logDbg('RADIO: connecting...');
       await keepScreenAwake();
 
       const normalizedRoom = room.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
@@ -495,7 +451,7 @@
       try { await ensureMic(); } catch (e) {
         isConnecting = false;
         statusText.textContent = 'Tap to Enable Mic';
-        logDbg('MIC ERR: ' + (e && e.message ? e.message : 'denied'));
+        alert('Mic permission allow kara.');
         return;
       }
 
@@ -521,7 +477,6 @@
 
       peer.on('error', (err) => {
         isConnecting = false;
-        logDbg('PEER ERR: ' + (err && err.type ? err.type : 'err'));
         if (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error') {
           setTimeout(() => joinShopChannel(name, normalizedRoom), 2000);
         }
@@ -531,7 +486,6 @@
         myPeerId = id;
         isConnected = true;
         isConnecting = false;
-        logDbg('RADIO ONLINE: ' + normalizedRoom);
 
         if (db) {
           const roomRef = db.ref('rooms/' + normalizedRoom);
@@ -569,4 +523,48 @@
           audioEl = document.createElement('audio');
           audioEl.id = 'audio-' + call.peer;
           audioEl.autoplay = true;
-          
+          audioEl.playsInline = true;
+          audioContainer.appendChild(audioEl);
+        }
+        audioEl.srcObject = remoteStream;
+        audioEl.play().catch(() => {});
+      });
+      call.on('close', () => {
+        delete activeCalls[call.peer];
+        const el = document.getElementById('audio-' + call.peer);
+        if (el) el.remove();
+      });
+    }
+
+    statusBadge.addEventListener('click', openSetup);
+    connectBtn.addEventListener('click', saveAndJoin);
+    forgetBtn.addEventListener('click', forgetSession);
+    closeSetupBtn.addEventListener('click', closeSetup);
+    torchBtn.addEventListener('click', toggleTorch);
+    closeCamBtn.addEventListener('click', closeParentScanner);
+
+    pttBtn.addEventListener('click', () => {
+      resumeAllAudio();
+      if (!isConnected) {
+        const saved = getSavedSession();
+        if (saved) joinShopChannel(saved.name, saved.room);
+        else openSetup();
+      }
+    });
+
+    pttBtn.addEventListener('pointerdown', (e) => {
+      if (!isConnected) return;
+      e.preventDefault();
+      resumeAllAudio();
+      if (localStream && localStream.getAudioTracks()[0]) {
+        playBeep(900, 0.05);
+        localStream.getAudioTracks()[0].enabled = true;
+        pttBtn.classList.add('talking');
+        pttBtn.innerHTML = 'LIVE...';
+      }
+    });
+
+    function stopTalking() {
+      if (!isConnected) return;
+      if (localStream && localStream.getAudioTracks()[0]) {
+        localStream.getAudioTr
