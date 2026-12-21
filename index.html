@@ -8,10 +8,10 @@
   <meta name="theme-color" content="#121212">
   <meta name="mobile-web-app-capable" content="yes">
 
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js" defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body, html {
@@ -305,13 +305,17 @@
     }
 
     let db = null;
-    try {
-      const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
-      if (typeof firebase !== 'undefined') {
-        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-        db = firebase.database();
-      }
-    } catch (e) {}
+    function getDb() {
+      if (db) return db;
+      try {
+        const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
+        if (typeof firebase !== 'undefined') {
+          if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+          db = firebase.database();
+        }
+      } catch (e) {}
+      return db;
+    }
 
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
@@ -369,8 +373,9 @@
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
       cleanupCalls();
-      if (db && currentRoom && myPeerId) {
-        try { db.ref('rooms/' + currentRoom + '/' + myPeerId).remove(); } catch (e) {}
+      const database = getDb();
+      if (database && currentRoom && myPeerId) {
+        try { database.ref('rooms/' + currentRoom + '/' + myPeerId).remove(); } catch (e) {}
       }
       if (peer) {
         try { peer.destroy(); } catch (e) {}
@@ -425,9 +430,10 @@
     }
 
     function forgetSession() {
+      const database = getDb();
       const saved = getSavedSession();
       const oldRoom = currentRoom || (saved && saved.room);
-      if (db && oldRoom && myPeerId) db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
+      if (database && oldRoom && myPeerId) database.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
       localStorage.removeItem(STORAGE_KEY);
       if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
@@ -457,9 +463,10 @@
     }
 
     function saveAndJoin() {
+      const database = getDb();
       const name = userNameInput.value.trim() || 'Staff';
       const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
-      if (db && currentRoom && currentRoom !== room && myPeerId) db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
+      if (database && currentRoom && currentRoom !== room && myPeerId) database.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
       saveSession(name, room);
       joinShopChannel(name, room);
       resetInactivityTimer();
@@ -528,7 +535,7 @@
 
       if (typeof Peer === 'undefined') {
         isConnecting = false;
-        statusText.textContent = 'PeerJS load nahi';
+        statusText.textContent = 'PeerJS loading...';
         return;
       }
 
@@ -565,15 +572,10 @@
         isConnected = true;
         isConnecting = false;
 
-        if (db) {
-          const roomRef = db.ref('rooms/' + normalizedRoom);
+        const database = getDb();
+        if (database) {
+          const roomRef = database.ref('rooms/' + normalizedRoom);
           roomListenerRef = roomRef;
           const myRef = roomRef.child(id);
           myRef.set({ name, room: normalizedRoom, joinedAt: Date.now() });
-          myRef.onDisconnect().remove();
-
-          roomRef.on('value', (snap) => {
-            currentRoomUsers = snap.val() || {};
-            const ids = Object.keys(currentRoomUsers);
-            const names = ids.map(pid => currentRoomUsers[pid].name).join(', ');
-            statusText.textContent = `${id
+          myRef.onDisco
