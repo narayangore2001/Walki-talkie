@@ -354,12 +354,16 @@
           resetInactivityTimer();
           return;
         }
-        // Reload only the SKU iframe so Walkie-Talkie stays connected
         const frame = document.getElementById('skuFrame');
         if (frame) {
           frame.src = APPS_SCRIPT_URL + "?t=" + Date.now();
         }
-        syncPeerCalls();
+        const saved = getSavedSession();
+        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
+          joinShopChannel(saved.name, saved.room);
+        } else {
+          syncPeerCalls();
+        }
         resetInactivityTimer();
       }, IDLE_FRAME_REFRESH_MS);
     }
@@ -572,8 +576,4 @@
       resetInactivityTimer();
       resumeAllAudio();
       if (!isConnected) {
-        const saved = getSavedSession();
-        if (saved) joinShopChannel(saved.name, saved.room);
-        else openSetup();
-        return;
-      }
+        const saved = getSave
