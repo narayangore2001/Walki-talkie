@@ -8,11 +8,8 @@
   <meta name="theme-color" content="#121212">
   <meta name="mobile-web-app-capable" content="yes">
 
-  <!-- Live Barcode Scanner Library -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-  <!-- PeerJS for Live WebRTC Audio -->
   <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
-  <!-- Firebase Compat SDK for Shared Shop Channel Discovery -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <style>
@@ -26,7 +23,6 @@
       user-select: none;
     }
 
-    /* Single background layer */
     #bgLayer {
       position: fixed;
       inset: 0;
@@ -35,7 +31,6 @@
       pointer-events: none;
     }
 
-    /* Full-height transparent iframe */
     #skuFrame {
       position: fixed;
       inset: 0;
@@ -47,7 +42,6 @@
       z-index: 1;
     }
 
-    /* Floating Walkie-Talkie Button (aligned with panda's pointing hand) */
     #fabContainer {
       position: fixed;
       bottom: 115px;
@@ -70,16 +64,9 @@
       align-items: center;
       gap: 5px;
       box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-      pointer-events: auto;
       cursor: pointer;
     }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #ff5252;
-      display: inline-block;
-    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5252; display: inline-block; }
     .dot.online { background: #00e676; }
 
     #pttBtn {
@@ -87,7 +74,7 @@
       height: 68px;
       border-radius: 50%;
       border: 4px solid #ffffff;
-      background: #d9534f;
+      background: #007bff;
       color: white;
       font-size: 11px;
       font-weight: bold;
@@ -96,20 +83,12 @@
       box-shadow: 0 4px 14px rgba(0,0,0,0.45);
       touch-action: none;
       cursor: pointer;
-      transition: transform 0.1s ease, background 0.15s ease;
+      transition: transform 0.08s ease, background 0.12s ease;
     }
     #pttBtn:active { transform: scale(0.95); }
     #pttBtn.ready { background: #d9534f; }
-    #pttBtn.talking {
-      background: #28a745;
-      border-color: #c8f7c5;
-      transform: scale(0.93);
-    }
-    #pttBtn.offline {
-      background: #007bff;
-    }
+    #pttBtn.talking { background: #28a745; border-color: #c8f7c5; transform: scale(0.93); }
 
-    /* Setup Modal */
     #setupModal {
       position: fixed;
       inset: 0;
@@ -152,21 +131,10 @@
       color: #fff;
       background: #007bff;
       cursor: pointer;
-      transition: transform 0.1s ease;
     }
-    .modal-card button:active { transform: scale(0.97); }
-    .modal-card button.close-btn {
-      background: #444;
-      margin-top: 6px;
-    }
-    #onlineList {
-      margin-top: 10px;
-      font-size: 12px;
-      color: #aaa;
-      word-break: break-word;
-    }
+    .modal-card button.close-btn { background: #444; margin-top: 6px; }
+    #onlineList { margin-top: 10px; font-size: 12px; color: #aaa; word-break: break-word; }
 
-    /* Live Camera Overlay */
     #camOverlay {
       position: fixed;
       inset: 0;
@@ -178,28 +146,9 @@
       z-index: 10001;
       padding: 16px;
     }
-    #camReader {
-      width: 100%;
-      max-width: 360px;
-      border-radius: 14px;
-      overflow: hidden;
-    }
-    .cam-controls {
-      display: flex;
-      gap: 12px;
-      margin-top: 14px;
-    }
-    .cam-btn {
-      padding: 12px 20px;
-      border: none;
-      border-radius: 12px;
-      color: #fff;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.1s ease;
-    }
-    .cam-btn:active { transform: scale(0.96); }
+    #camReader { width: 100%; max-width: 360px; border-radius: 14px; overflow: hidden; }
+    .cam-controls { display: flex; gap: 12px; margin-top: 14px; }
+    .cam-btn { padding: 12px 20px; border: none; border-radius: 12px; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
     #torchBtn { background: #374151; }
     #torchBtn.on { background: #eab308; color: #111827; }
     #closeCamBtn { background: #dc2626; }
@@ -209,9 +158,12 @@
 
   <div id="bgLayer"></div>
 
-  <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
+  <iframe
+    id="skuFrame"
+    src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec"
+    allow="camera; microphone">
+  </iframe>
 
-  <!-- Floating Walkie-Talkie Controls -->
   <div id="fabContainer">
     <div id="statusBadge" onclick="openSetup()">
       <span class="dot" id="statusDot"></span>
@@ -220,7 +172,6 @@
     <button id="pttBtn" class="offline">TAP TO<br>JOIN</button>
   </div>
 
-  <!-- Setup Modal -->
   <div id="setupModal">
     <div class="modal-card">
       <h3>Shop Walkie-Talkie</h3>
@@ -233,7 +184,6 @@
     </div>
   </div>
 
-  <!-- Live Camera Scanner Overlay -->
   <div id="camOverlay">
     <div id="camReader"></div>
     <div class="cam-controls">
@@ -245,82 +195,69 @@
   <div id="audioContainer"></div>
 
   <script>
-    // ==========================================
-    // 1. LIVE CAMERA SCANNER + FLASHLIGHT
-    // ==========================================
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
-    let parentScanner = null;
-    let isParentScanning = false;
-    let torchOn = false;
+
+    let parentScanner = null, isParentScanning = false, torchOn = false;
 
     window.addEventListener('message', (event) => {
-      const data = event && event.data;
-      if (data === 'OPEN_CAMERA_SCANNER' || (data && typeof data === 'object' && data.type === 'OPEN_CAMERA_SCANNER')) {
-        openParentScanner();
-      }
+      const d = event && event.data;
+      if (d === 'OPEN_CAMERA_SCANNER' || (d && d.type === 'OPEN_CAMERA_SCANNER')) openParentScanner();
     });
+
+    function sendSkuToFrame(code) {
+      const frame = document.getElementById('skuFrame');
+      if (!frame) return;
+      try {
+        if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'BARCODE_SCANNED', code }, '*');
+      } catch (e) {}
+      setTimeout(() => {
+        if (frame && !(frame.src || '').includes('sku=' + encodeURIComponent(code))) {
+          frame.src = APPS_SCRIPT_URL + "?sku=" + encodeURIComponent(code) + "&t=" + Date.now();
+        }
+      }, 450);
+    }
 
     function resetTorchUi() {
       torchOn = false;
-      const torchBtn = document.getElementById('torchBtn');
-      torchBtn.textContent = 'Flash: OFF';
-      torchBtn.classList.remove('on');
+      const btn = document.getElementById('torchBtn');
+      btn.textContent = 'Flash: OFF';
+      btn.classList.remove('on');
     }
 
     function openParentScanner() {
       const overlay = document.getElementById('camOverlay');
       overlay.style.display = 'flex';
       resetTorchUi();
-
-      if (typeof Html5Qrcode === 'undefined') {
-        alert('Scanner library failed to load. Check internet/CDN.');
-        closeParentScanner();
-        return;
-      }
-
-      if (!parentScanner) {
-        parentScanner = new Html5Qrcode("camReader");
-      }
-
+      if (typeof Html5Qrcode === 'undefined') { alert('Scanner library load nahi hui.'); closeParentScanner(); return; }
+      if (!parentScanner) parentScanner = new Html5Qrcode("camReader");
       isParentScanning = true;
-      const config = {
-        fps: 15,
-        qrbox: { width: 280, height: 140 },
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
-      };
-
       parentScanner.start(
         { facingMode: "environment" },
-        config,
+        { fps: 20, qrbox: { width: 290, height: 145 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
         (decodedText) => {
           const cleanCode = String(decodedText || '').trim();
           if (!cleanCode) return;
           closeParentScanner();
-          const frame = document.getElementById('skuFrame');
-          if (frame) {
-            frame.src = APPS_SCRIPT_URL + "?sku=" + encodeURIComponent(cleanCode) + "&t=" + Date.now();
-          }
+          sendSkuToFrame(cleanCode);
         },
         () => {}
       ).catch((err) => {
-        alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied or blocked.'));
+        alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied'));
         closeParentScanner();
       });
     }
 
     async function toggleTorch() {
       if (!parentScanner || !isParentScanning) return;
-      const torchBtn = document.getElementById('torchBtn');
-      const nextState = !torchOn;
+      const btn = document.getElementById('torchBtn');
+      const next = !torchOn;
       try {
-        await parentScanner.applyVideoConstraints({
-          advanced: [{ torch: nextState }]
-        });
-        torchOn = nextState;
-        torchBtn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
-        torchBtn.classList.toggle('on', torchOn);
+        await parentScanner.applyVideoConstraints({ advanced: [{ torch: next }] });
+        torchOn = next;
+        btn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
+        btn.classList.toggle('on', torchOn);
       } catch (e) {
-        alert('Flashlight is not supported on this device or browser.');
+        alert('Flashlight support nahi hai.');
       }
     }
 
@@ -328,24 +265,13 @@
       const overlay = document.getElementById('camOverlay');
       resetTorchUi();
       if (parentScanner && isParentScanning) {
-        parentScanner.stop().then(() => {
-          isParentScanning = false;
-          overlay.style.display = 'none';
-        }).catch(() => {
-          isParentScanning = false;
-          overlay.style.display = 'none';
-        });
+        parentScanner.stop().finally(() => { isParentScanning = false; overlay.style.display = 'none'; });
       } else {
         overlay.style.display = 'none';
       }
     }
 
-    // ==========================================
-    // 2. WALKIE-TALKIE (STRICT CHANNEL ISOLATION)
-    // ==========================================
-    const firebaseConfig = {
-      databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app"
-    };
+    const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
 
@@ -362,51 +288,22 @@
     const userNameInput = document.getElementById('userName');
     const roomNameInput = document.getElementById('roomName');
 
-    let localStream = null;
-    let peer = null;
-    let myPeerId = null;
-    let currentRoom = null;
-    let activeCalls = {};
-    let currentRoomUsers = {};
-    let isConnected = false;
-    let isConnecting = false;
-    let wakeLock = null;
-    let roomListenerRef = null;
-    let heartbeatTimer = null;
+    let localStream = null, peer = null, myPeerId = null, currentRoom = null;
+    let activeCalls = {}, currentRoomUsers = {};
+    let isConnected = false, isConnecting = false;
+    let wakeLock = null, roomListenerRef = null, heartbeatTimer = null;
 
     function getDeviceId() {
-      let devId = localStorage.getItem(DEVICE_ID_KEY);
-      if (!devId) {
-        devId = 'dev_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
-        localStorage.setItem(DEVICE_ID_KEY, devId);
-      }
-      return devId;
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) { id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(DEVICE_ID_KEY, id); }
+      return id;
     }
 
     function openSetup() { setupModal.style.display = 'flex'; }
     function closeSetup() { setupModal.style.display = 'none'; }
-
-    function saveSession(name, room) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        name: name,
-        room: room,
-        expiresAt: Date.now() + FIFTEEN_DAYS_MS
-      }));
-    }
-
+    function saveSession(name, room) { localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, room, expiresAt: Date.now() + FIFTEEN_DAYS_MS })); }
     function getSavedSession() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return null;
-        const data = JSON.parse(raw);
-        if (!data.expiresAt || Date.now() > data.expiresAt) {
-          localStorage.removeItem(STORAGE_KEY);
-          return null;
-        }
-        return data;
-      } catch (e) {
-        return null;
-      }
+      try { const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return (!d || !d.expiresAt || Date.now() > d.expiresAt) ? null : d; } catch (e) { return null; }
     }
 
     function cleanupCalls() {
@@ -419,62 +316,44 @@
     }
 
     function resumeAllAudio() {
-      const audios = audioContainer.querySelectorAll('audio');
-      audios.forEach((a) => {
-        if (a.paused) a.play().catch(() => {});
-      });
+      audioContainer.querySelectorAll('audio').forEach((a) => { if (a.paused) a.play().catch(() => {}); });
     }
 
     function forgetSession() {
       const saved = getSavedSession();
       const oldRoom = currentRoom || (saved && saved.room);
-      if (oldRoom && myPeerId) {
-        db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
-      }
+      if (oldRoom && myPeerId) db.ref('rooms/' + oldRoom + '/' + myPeerId).remove();
       localStorage.removeItem(STORAGE_KEY);
       if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       cleanupCalls();
       if (peer) { peer.destroy(); peer = null; }
-      currentRoom = null;
-      currentRoomUsers = {};
-      isConnected = false;
-      isConnecting = false;
+      currentRoom = null; currentRoomUsers = {}; isConnected = false; isConnecting = false;
       statusDot.classList.remove('online');
       statusText.textContent = 'Join Radio';
       pttBtn.className = 'offline';
       pttBtn.innerHTML = 'TAP TO<br>JOIN';
-      onlineListEl.textContent = 'Session cleared. Enter details to reconnect.';
+      onlineListEl.textContent = 'Session cleared.';
     }
 
     async function keepScreenAwake() {
-      try {
-        if ('wakeLock' in navigator) {
-          wakeLock = await navigator.wakeLock.request('screen');
-        }
-      } catch (err) {}
+      try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
     }
 
-    function playBeep(freq = 880, duration = 0.06) {
+    function playBeep(freq = 880, duration = 0.05) {
       try {
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.frequency.value = freq;
-        gain.gain.value = 0.1;
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + duration);
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.frequency.value = freq; gain.gain.value = 0.1;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + duration);
       } catch (e) {}
     }
 
     function saveAndJoin() {
       const name = userNameInput.value.trim() || 'Staff';
       const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
-      if (currentRoom && currentRoom !== room && myPeerId) {
-        db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
-      }
+      if (currentRoom && currentRoom !== room && myPeerId) db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
       saveSession(name, room);
       joinShopChannel(name, room);
     }
@@ -482,7 +361,7 @@
     async function ensureMic() {
       const track = localStream && localStream.getAudioTracks()[0];
       if (!track || track.readyState === 'ended') {
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         localStream.getAudioTracks()[0].enabled = false;
       }
       return localStream;
@@ -490,8 +369,7 @@
 
     function syncPeerCalls() {
       if (!peer || peer.destroyed || !peer.open || !currentRoom) return;
-      const peerIds = Object.keys(currentRoomUsers);
-      peerIds.forEach((otherId) => {
+      Object.keys(currentRoomUsers).forEach((otherId) => {
         if (otherId !== myPeerId && !activeCalls[otherId] && myPeerId > otherId) {
           const call = peer.call(otherId, localStream, { metadata: { room: currentRoom } });
           if (call) attachCallAudio(call);
@@ -513,10 +391,7 @@
         try {
           await ensureMic();
           resumeAllAudio();
-          if (!peer || peer.destroyed) {
-            joinShopChannel(name, room);
-            return;
-          }
+          if (!peer || peer.destroyed) { joinShopChannel(name, room); return; }
           if (peer.disconnected) peer.reconnect();
           syncPeerCalls();
         } catch (e) {}
@@ -533,11 +408,10 @@
       const normalizedRoom = room.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'myshop';
       currentRoom = normalizedRoom;
 
-      try {
-        await ensureMic();
-      } catch (e) {
+      try { await ensureMic(); } catch (e) {
         isConnecting = false;
         statusText.textContent = 'Tap to Enable Mic';
+        alert('Mic permission allow kara.');
         return;
       }
 
@@ -545,22 +419,12 @@
       cleanupCalls();
       if (peer) { peer.destroy(); peer = null; }
 
-      const fixedId = getDeviceId();
-      peer = new Peer(fixedId, {
-        config: {
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' }
-          ]
-        }
+      peer = new Peer(getDeviceId(), {
+        config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] }
       });
 
       peer.on('call', (call) => {
-        const callerRoom = call.metadata && call.metadata.room;
-        if (!callerRoom || callerRoom !== currentRoom) {
-          call.close();
-          return;
-        }
+        if (!call.metadata || call.metadata.room !== currentRoom) { call.close(); return; }
         call.answer(localStream);
         attachCallAudio(call);
       });
@@ -568,18 +432,13 @@
       peer.on('disconnected', () => {
         statusDot.classList.remove('online');
         statusText.textContent = 'Reconnecting...';
-        setTimeout(() => {
-          if (peer && !peer.destroyed) peer.reconnect();
-        }, 1500);
+        setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); }, 1000);
       });
 
       peer.on('error', (err) => {
-        console.log('Peer error:', err.type);
         isConnecting = false;
-        if (err.type === 'unavailable-id') {
+        if (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error') {
           setTimeout(() => joinShopChannel(name, normalizedRoom), 2000);
-        } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-          setTimeout(() => joinShopChannel(name, normalizedRoom), 3000);
         }
       });
 
@@ -591,7 +450,7 @@
         const roomRef = db.ref('rooms/' + normalizedRoom);
         roomListenerRef = roomRef;
         const myRef = roomRef.child(id);
-        myRef.set({ name: name, room: normalizedRoom, joinedAt: Date.now() });
+        myRef.set({ name, room: normalizedRoom, joinedAt: Date.now() });
         myRef.onDisconnect().remove();
 
         statusDot.classList.add('online');
@@ -599,12 +458,12 @@
         pttBtn.classList.add('ready');
         pttBtn.innerHTML = 'HOLD<br>TALK';
 
-        roomRef.on('value', (snapshot) => {
-          currentRoomUsers = snapshot.val() || {};
-          const peerIds = Object.keys(currentRoomUsers);
-          const names = peerIds.map(pid => currentRoomUsers[pid].name).join(', ');
-          statusText.textContent = `${peerIds.length} online`;
-          onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${peerIds.length}): ${names}`;
+        roomRef.on('value', (snap) => {
+          currentRoomUsers = snap.val() || {};
+          const ids = Object.keys(currentRoomUsers);
+          const names = ids.map(pid => currentRoomUsers[pid].name).join(', ');
+          statusText.textContent = `${ids.length} online`;
+          onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${ids.length}): ${names}`;
           syncPeerCalls();
         });
 
@@ -613,11 +472,8 @@
     }
 
     function attachCallAudio(call) {
-      if (activeCalls[call.peer]) {
-        try { activeCalls[call.peer].close(); } catch (e) {}
-      }
+      if (activeCalls[call.peer]) { try { activeCalls[call.peer].close(); } catch (e) {} }
       activeCalls[call.peer] = call;
-
       call.on('stream', (remoteStream) => {
         if (!currentRoomUsers[call.peer]) return;
         let audioEl = document.getElementById('audio-' + call.peer);
@@ -631,14 +487,53 @@
         audioEl.srcObject = remoteStream;
         audioEl.play().catch(() => {});
       });
-
       call.on('close', () => {
         delete activeCalls[call.peer];
         const el = document.getElementById('audio-' + call.peer);
         if (el) el.remove();
       });
-
-      call.on('error', () => {
-        delete activeCalls[call.peer];
-      });
     }
+
+    function startTalking(e) {
+      e.preventDefault();
+      resumeAllAudio();
+      if (!isConnected) {
+        const saved = getSavedSession();
+        if (saved) joinShopChannel(saved.name, saved.room);
+        else openSetup();
+        return;
+      }
+      if (localStream && localStream.getAudioTracks()[0]) {
+        playBeep(900, 0.05);
+        localStream.getAudioTracks()[0].enabled = true;
+        pttBtn.classList.add('talking');
+        pttBtn.innerHTML = 'LIVE...';
+      }
+    }
+
+    function stopTalking(e) {
+      e.preventDefault();
+      if (isConnected && localStream && localStream.getAudioTracks()[0]) {
+        localStream.getAudioTracks()[0].enabled = false;
+        if (pttBtn.classList.contains('talking')) playBeep(600, 0.05);
+        pttBtn.classList.remove('talking');
+        pttBtn.innerHTML = 'HOLD<br>TALK';
+      }
+    }
+
+    pttBtn.addEventListener('pointerdown', startTalking);
+    pttBtn.addEventListener('pointerup', stopTalking);
+    pttBtn.addEventListener('pointercancel', stopTalking);
+    pttBtn.addEventListener('pointerleave', stopTalking);
+
+    window.addEventListener('load', () => {
+      const saved = getSavedSession();
+      if (saved) {
+        userNameInput.value = saved.name;
+        roomNameInput.value = saved.room;
+        joinShopChannel(saved.name, saved.room);
+      }
+    });
+  </script>
+</body>
+</html>
