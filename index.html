@@ -191,7 +191,7 @@
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
     </div>
-    <button id="pttBtn" type="button" onclick="handlePttClick()">TAP TO<br>JOIN</button>
+    <button id="pttBtn" type="button">TAP TO<br>JOIN</button>
   </div>
 
   <div id="setupModal">
@@ -219,24 +219,19 @@
   <script>
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
     const FIREBASE_DB_URL = "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app";
-    const STORAGE_KEY = "shopWalkieSession_v3";
-    const DEVICE_ID_KEY = "shopWalkieDeviceId_v3";
+    const STORAGE_KEY = "shopWalkieSession_v2";
+    const DEVICE_ID_KEY = "shopWalkieDeviceId_v2";
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
 
     function showErr(msg) {
+      if (!msg || msg === "Script error.") return;
       const bar = document.getElementById("errBar");
-      if (!bar) return;
-      bar.textContent = String(msg || "Unknown error");
+      bar.textContent = msg;
       bar.style.display = "block";
     }
 
-    window.addEventListener("error", (e) => {
-      if (e && e.message) showErr("JS ERR: " + e.message);
-    });
-    window.addEventListener("unhandledrejection", (e) => {
-      const r = e && e.reason;
-      showErr("ERR: " + (r && r.message ? r.message : String(r || "Promise failed")));
-    });
+    window.addEventListener("error", (e) => showErr("JS ERR: " + (e.message || "Unknown")));
+    window.addEventListener("unhandledrejection", (e) => showErr("ERR: " + ((e.reason && e.reason.message) || e.reason || "Promise failed")));
 
     // --- Firebase ---
     let db = null;
@@ -245,22 +240,20 @@
         if (!firebase.apps.length) firebase.initializeApp({ databaseURL: FIREBASE_DB_URL });
         db = firebase.database();
       } else {
-        showErr("Firebase CDN failed to load.");
+        showErr("Firebase script load nahi zala.");
       }
     } catch (e) {
-      showErr("Firebase: " + e.message);
+      showErr("Firebase init: " + e.message);
     }
 
-    function getDeviceId() {
-      let id = localStorage.getItem(DEVICE_ID_KEY);
-      if (!id) {
-        id = "dev_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-        localStorage.setItem(DEVICE_ID_KEY, id);
-      }
-      return id;
+    // --- Single persistent device ID (avoids duplicate Narayan entries) ---
+    let myDeviceId = localStorage.getItem(DEVICE_ID_KEY);
+    if (!myDeviceId) {
+      myDeviceId = "dev_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      localStorage.setItem(DEVICE_ID_KEY, myDeviceId);
     }
 
-    const myDeviceId = getDeviceId();
+    // --- UI refs ---
     const pttBtn = document.getElementById("pttBtn");
     const statusDot = document.getElementById("statusDot");
     const statusText = document.getElementById("statusText");
@@ -270,6 +263,7 @@
     const userNameInput = document.getElementById("userName");
     const roomNameInput = document.getElementById("roomName");
 
+    // --- Walkie-Talkie state ---
     let localStream = null;
     let peer = null;
     let myPeerId = null;
@@ -278,6 +272,7 @@
     let activeCalls = {};
     let roomUsers = {};
     let isConnected = false;
+    let isConnecting = false;
     let heartbeatTimer = null;
 
     function openSetup() {
@@ -291,11 +286,6 @@
 
     function closeSetup() {
       setupModal.style.display = "none";
-    }
-
-    function handlePttClick() {
-      resumeAudio();
-      if (!isConnected) openSetup();
     }
 
     function getSavedSession() {
@@ -319,46 +309,31 @@
       Object.keys(activeCalls).forEach((id) => {
         try { activeCalls[id].close(); } catch (e) {}
         delete activeCalls[id];
-      });
-      audioContainer.querySelectorAll("audio").forEach((a) => {
-        try { a.pause(); a.srcObject = null; } catch (e) {}
-        a.remove();
+        const el = document.getElementById("audio-" + id);
+        if (el) el.remove();
       });
       audioContainer.innerHTML = "";
     }
 
-    function disconnectCurrentNow() {
-      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
-      if (roomRef) { roomRef.off(); roomRef = null; }
-      cleanupCalls();
-
-      if (localStream && localStream.getAudioTracks()[0]) {
-        localStream.getAudioTracks()[0].enabled = false;
-      }
-
+    function forgetSession() {
       if (db && currentRoom) {
-        try { db.ref("rooms/" + currentRoom + "/" + myDeviceId).remove(); } catch (e) {}
+        db.ref("rooms/" + currentRoom + "/" + myDeviceId).remove().catch(() => {});
       }
-
-      if (peer) {
-        try { peer.destroy(); } catch (e) {}
-        peer = null;
-      }
-
+      localStorage.removeItem(STORAGE_KEY);
+      if (roomRef) { roomRef.off(); roomRef = null; }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      cleanupCalls();
+      if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
       myPeerId = null;
+      currentRoom = null;
       roomUsers = {};
       isConnected = false;
+      isConnecting = false;
       statusDot.classList.remove("online");
+      statusText.textContent = "Join Radio";
       pttBtn.className = "";
       pttBtn.innerHTML = "TAP TO<br>JOIN";
-    }
-
-    function forgetSession() {
-      disconnectCurrentNow();
-      localStorage.removeItem(STORAGE_KEY);
-      currentRoom = null;
-      statusText.textContent = "Join Radio";
-      onlineListEl.textContent = "Disconnected. Ready to join a new channel.";
+      onlineListEl.textContent = "Session reset. Reconnect now.";
     }
 
     function playBeep(freq, dur) {
@@ -392,25 +367,17 @@
       return localStream;
     }
 
-    function isPeerInCurrentRoom(peerId) {
-      return Object.keys(roomUsers).some((devId) => {
-        const u = roomUsers[devId];
-        return devId !== myDeviceId && u && u.peerId === peerId && u.room === currentRoom;
-      });
-    }
-
-    function attachCall(call, expectedRoom) {
-      if (expectedRoom !== currentRoom) {
-        try { call.close(); } catch (e) {}
-        return;
-      }
+    function attachCall(call) {
       if (activeCalls[call.peer]) {
         try { activeCalls[call.peer].close(); } catch (e) {}
       }
       activeCalls[call.peer] = call;
-
       call.on("stream", (remoteStream) => {
-        if (expectedRoom !== currentRoom || !isPeerInCurrentRoom(call.peer)) {
+        // Strict channel check: ignore audio if peer is not in currentRoom
+        const inRoom = Object.keys(roomUsers).some((devId) => {
+          return devId !== myDeviceId && roomUsers[devId] && roomUsers[devId].peerId === call.peer && roomUsers[devId].room === currentRoom;
+        });
+        if (!inRoom) {
           try { call.close(); } catch (e) {}
           delete activeCalls[call.peer];
           return;
@@ -426,14 +393,10 @@
         audio.srcObject = remoteStream;
         audio.play().catch(() => {});
       });
-
       call.on("close", () => {
         delete activeCalls[call.peer];
         const el = document.getElementById("audio-" + call.peer);
-        if (el) {
-          try { el.pause(); el.srcObject = null; } catch (e) {}
-          el.remove();
-        }
+        if (el) el.remove();
       });
     }
 
@@ -441,28 +404,22 @@
       if (!peer || peer.destroyed || !peer.open || !localStream || !currentRoom) return;
       Object.keys(roomUsers).forEach((devId) => {
         if (devId === myDeviceId) return;
-        const user = roomUsers[devId];
-        const otherPeerId = user && user.peerId;
-        if (otherPeerId && user.room === currentRoom && !activeCalls[otherPeerId] && myPeerId > otherPeerId) {
+        const u = roomUsers[devId];
+        const otherPeerId = u && u.peerId;
+        if (otherPeerId && u.room === currentRoom && !activeCalls[otherPeerId] && myPeerId > otherPeerId) {
           const call = peer.call(otherPeerId, localStream, { metadata: { room: currentRoom } });
-          if (call) attachCall(call, currentRoom);
+          if (call) attachCall(call);
         }
       });
-
-      const validPeerIds = Object.keys(roomUsers)
-        .filter((devId) => devId !== myDeviceId && roomUsers[devId] && roomUsers[devId].room === currentRoom)
-        .map((devId) => roomUsers[devId].peerId)
-        .filter(Boolean);
-
-      Object.keys(activeCalls).forEach((pid) => {
-        if (!validPeerIds.includes(pid)) {
-          try { activeCalls[pid].close(); } catch (e) {}
-          delete activeCalls[pid];
-          const el = document.getElementById("audio-" + pid);
-          if (el) {
-            try { el.pause(); el.srcObject = null; } catch (e) {}
-            el.remove();
-          }
+      const validPeers = Object.keys(roomUsers)
+        .filter((d) => d !== myDeviceId && roomUsers[d] && roomUsers[d].room === currentRoom)
+        .map((d) => roomUsers[d].peerId);
+      Object.keys(activeCalls).forEach((id) => {
+        if (!validPeers.includes(id)) {
+          try { activeCalls[id].close(); } catch (e) {}
+          delete activeCalls[id];
+          const el = document.getElementById("audio-" + id);
+          if (el) el.remove();
         }
       });
     }
@@ -471,32 +428,43 @@
       const name = userNameInput.value.trim() || "Staff";
       const room = roomNameInput.value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "") || "myshop";
       saveSession(name, room);
+      isConnecting = false;
       joinChannel(name, room);
     }
 
     async function joinChannel(name, room) {
+      if (isConnecting) return;
+      isConnecting = true;
       closeSetup();
       statusText.textContent = "Connecting...";
 
-      // Disconnect old channel & audio immediately
-      disconnectCurrentNow();
+      // Disconnect old channel immediately (non-blocking)
+      if (db && currentRoom) {
+        db.ref("rooms/" + currentRoom + "/" + myDeviceId).remove().catch(() => {});
+      }
+      if (roomRef) { roomRef.off(); roomRef = null; }
+      cleanupCalls();
+      if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+      isConnected = false;
       currentRoom = room;
-      const targetRoom = room;
 
       try {
         await ensureMic();
       } catch (e) {
+        isConnecting = false;
         statusText.textContent = "Allow Mic";
         showErr("Mic permission allow kara.");
         return;
       }
 
       if (typeof Peer === "undefined") {
+        isConnecting = false;
         statusText.textContent = "PeerJS error";
-        showErr("PeerJS CDN failed to load.");
+        showErr("PeerJS CDN load nahi zala.");
         return;
       }
 
+      const targetRoom = room;
       peer = new Peer({
         config: {
           iceServers: [
@@ -507,12 +475,13 @@
       });
 
       peer.on("call", (call) => {
+        // Reject calls from different channels
         if (targetRoom !== currentRoom || !call.metadata || call.metadata.room !== currentRoom) {
           call.close();
           return;
         }
         call.answer(localStream);
-        attachCall(call, targetRoom);
+        attachCall(call);
       });
 
       peer.on("disconnected", () => {
@@ -523,7 +492,7 @@
       });
 
       peer.on("error", (err) => {
-        if (targetRoom !== currentRoom) return;
+        isConnecting = false;
         showErr("Peer: " + (err && err.type ? err.type : "error"));
       });
 
@@ -534,31 +503,32 @@
         }
         myPeerId = id;
         isConnected = true;
+        isConnecting = false;
 
         statusDot.classList.add("online");
         pttBtn.className = "ready";
         pttBtn.innerHTML = "HOLD<br>TALK";
 
         if (db) {
-          roomRef = db.ref("rooms/" + targetRoom);
+          roomRef = db.ref("rooms/" + currentRoom);
           const myRef = roomRef.child(myDeviceId);
-          myRef.set({
-            name: name,
-            room: targetRoom,
-            peerId: id,
-            joinedAt: Date.now()
-          }).catch((e) => showErr("DB write: " + e.message));
+          myRef.set({ name: name, room: currentRoom, peerId: id, joinedAt: Date.now() })
+            .catch((e) => showErr("DB write: " + e.message));
           myRef.onDisconnect().remove();
 
           roomRef.on("value", (snap) => {
             if (targetRoom !== currentRoom) return;
             roomUsers = snap.val() || {};
-            const ids = Object.keys(roomUsers).filter((d) => roomUsers[d] && roomUsers[d].room === targetRoom);
-            const names = ids.map((d) => roomUsers[d].name).join(", ");
+            const ids = Object.keys(roomUsers);
+            const names = ids.map((pid) => roomUsers[pid].name).join(", ");
             statusText.textContent = ids.length + " online";
-            onlineListEl.textContent = "Channel: " + targetRoom + " | Online (" + ids.length + "): " + names;
+            onlineListEl.textContent = "Channel: " + currentRoom + " | Online (" + ids.length + "): " + names;
             syncCalls();
+          }, (e) => {
+            showErr("DB read: " + e.message);
           });
+        } else {
+          statusText.textContent = "Online (No DB)";
         }
 
         if (heartbeatTimer) clearInterval(heartbeatTimer);
@@ -572,8 +542,11 @@
 
     // --- PTT Button ---
     pttBtn.addEventListener("pointerdown", (e) => {
-      if (!isConnected) return;
       resumeAudio();
+      if (!isConnected) {
+        openSetup();
+        return;
+      }
       e.preventDefault();
       if (localStream && localStream.getAudioTracks()[0]) {
         playBeep(900, 0.05);
@@ -597,13 +570,7 @@
     pttBtn.addEventListener("pointercancel", stopTalk);
     pttBtn.addEventListener("pointerleave", stopTalk);
 
-    window.addEventListener("pagehide", () => {
-      if (db && currentRoom) {
-        try { db.ref("rooms/" + currentRoom + "/" + myDeviceId).remove(); } catch (e) {}
-      }
-    });
-
-    // --- Barcode Scanner Bridge ---
+    // --- Barcode Scanner Bridge (From Apps Script button) ---
     let scanner = null;
     let isScanning = false;
     let torchOn = false;
@@ -637,4 +604,17 @@
       const reader = document.getElementById("camReader");
       reader.innerHTML = "";
       torchOn = false;
-      document.getElementById("torc
+      document.getElementById("torchBtn").textContent = "Flash: OFF";
+      document.getElementById("torchBtn").classList.remove("on");
+
+      if (typeof Html5Qrcode === "undefined") {
+        showErr("Html5Qrcode load nahi zala.");
+        closeScanner();
+        return;
+      }
+
+      const old = scanner;
+      scanner = null;
+      isScanning = false;
+      const startNow = () => {
+        scanner =
