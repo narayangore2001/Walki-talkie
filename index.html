@@ -50,12 +50,12 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      z-index: 9999;
+      z-index: 2147483647;
       pointer-events: auto;
     }
 
     #statusBadge {
-      background: rgba(18, 18, 18, 0.9);
+      background: rgba(18, 18, 18, 0.92);
       color: #fff;
       font-size: 11px;
       padding: 4px 10px;
@@ -64,7 +64,7 @@
       display: flex;
       align-items: center;
       gap: 5px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
       cursor: pointer;
     }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5252; display: inline-block; }
@@ -81,23 +81,21 @@
       font-weight: bold;
       line-height: 1.1;
       text-align: center;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);
       touch-action: manipulation;
       cursor: pointer;
-      transition: transform 0.08s ease, background 0.12s ease;
     }
-    #pttBtn:active { transform: scale(0.95); }
     #pttBtn.ready { background: #d9534f; }
     #pttBtn.talking { background: #28a745; border-color: #c8f7c5; transform: scale(0.93); }
 
     #setupModal {
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.65);
+      background: rgba(0,0,0,0.72);
       display: none;
       align-items: center;
       justify-content: center;
-      z-index: 10000;
+      z-index: 2147483647;
     }
     .modal-card {
       background: #1e1e1e;
@@ -107,7 +105,7 @@
       width: 86%;
       max-width: 320px;
       text-align: center;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
     }
     .modal-card h3 { margin-bottom: 10px; font-size: 18px; }
     .modal-card input {
@@ -139,12 +137,12 @@
     #camOverlay {
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.92);
+      background: rgba(0,0,0,0.94);
       display: none;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      z-index: 10001;
+      z-index: 2147483647;
       padding: 16px;
     }
     #camReader { width: 100%; max-width: 360px; border-radius: 14px; overflow: hidden; }
@@ -166,7 +164,7 @@
   </iframe>
 
   <div id="fabContainer">
-    <div id="statusBadge" onclick="openSetup()">
+    <div id="statusBadge">
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
     </div>
@@ -178,9 +176,9 @@
       <h3>Shop Walkie-Talkie</h3>
       <input type="text" id="userName" placeholder="Your Name (e.g. Floor 1)" />
       <input type="text" id="roomName" value="MyShop" placeholder="Channel Name" />
-      <button type="button" onclick="saveAndJoin()">CONNECT RADIO (15 DAYS)</button>
-      <button type="button" class="close-btn" onclick="forgetSession()">Switch / Forget Channel</button>
-      <button type="button" class="close-btn" onclick="closeSetup()">Close</button>
+      <button type="button" id="connectBtn">CONNECT RADIO (15 DAYS)</button>
+      <button type="button" class="close-btn" id="forgetBtn">Switch / Forget Channel</button>
+      <button type="button" class="close-btn" id="closeSetupBtn">Close</button>
       <div id="onlineList">Not connected yet</div>
     </div>
   </div>
@@ -188,8 +186,8 @@
   <div id="camOverlay">
     <div id="camReader"></div>
     <div class="cam-controls">
-      <button type="button" class="cam-btn" id="torchBtn" onclick="toggleTorch()">Flash: OFF</button>
-      <button type="button" class="cam-btn" id="closeCamBtn" onclick="closeParentScanner()">Close Camera</button>
+      <button type="button" class="cam-btn" id="torchBtn">Flash: OFF</button>
+      <button type="button" class="cam-btn" id="closeCamBtn">Close Camera</button>
     </div>
   </div>
 
@@ -200,9 +198,20 @@
 
     let parentScanner = null, isParentScanning = false, torchOn = false;
 
-    window.addEventListener('error', (e) => {
-      if (e && e.message) console.warn('App error:', e.message);
-    });
+    const statusBadge = document.getElementById('statusBadge');
+    const pttBtn = document.getElementById('pttBtn');
+    const setupModal = document.getElementById('setupModal');
+    const connectBtn = document.getElementById('connectBtn');
+    const forgetBtn = document.getElementById('forgetBtn');
+    const closeSetupBtn = document.getElementById('closeSetupBtn');
+    const torchBtn = document.getElementById('torchBtn');
+    const closeCamBtn = document.getElementById('closeCamBtn');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const onlineListEl = document.getElementById('onlineList');
+    const audioContainer = document.getElementById('audioContainer');
+    const userNameInput = document.getElementById('userName');
+    const roomNameInput = document.getElementById('roomName');
 
     window.addEventListener('message', (event) => {
       const d = event && event.data;
@@ -230,14 +239,18 @@
 
     function resetTorchUi() {
       torchOn = false;
-      const btn = document.getElementById('torchBtn');
-      btn.textContent = 'Flash: OFF';
-      btn.classList.remove('on');
+      torchBtn.textContent = 'Flash: OFF';
+      torchBtn.classList.remove('on');
     }
 
     function startCameraInstance() {
       const readerEl = document.getElementById('camReader');
       readerEl.innerHTML = '';
+      if (typeof Html5Qrcode === 'undefined') {
+        alert('Scanner library load nahi hui.');
+        closeParentScanner();
+        return;
+      }
       parentScanner = new Html5Qrcode("camReader");
       isParentScanning = true;
       parentScanner.start(
@@ -258,20 +271,12 @@
     }
 
     function openParentScanner() {
-      const overlay = document.getElementById('camOverlay');
-      overlay.style.display = 'flex';
+      document.getElementById('camOverlay').style.display = 'flex';
       resetTorchUi();
-
-      if (typeof Html5Qrcode === 'undefined') {
-        alert('Scanner library load nahi hui.');
-        closeParentScanner();
-        return;
-      }
-
-      if (parentScanner && isParentScanning) {
-        const old = parentScanner;
-        parentScanner = null;
-        isParentScanning = false;
+      const old = parentScanner;
+      parentScanner = null;
+      isParentScanning = false;
+      if (old) {
         old.stop().catch(() => {}).finally(() => {
           old.clear().catch(() => {});
           startCameraInstance();
@@ -283,25 +288,23 @@
 
     async function toggleTorch() {
       if (!parentScanner || !isParentScanning) return;
-      const btn = document.getElementById('torchBtn');
       const next = !torchOn;
       try {
         await parentScanner.applyVideoConstraints({ advanced: [{ torch: next }] });
         torchOn = next;
-        btn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
-        btn.classList.toggle('on', torchOn);
+        torchBtn.textContent = torchOn ? 'Flash: ON' : 'Flash: OFF';
+        torchBtn.classList.toggle('on', torchOn);
       } catch (e) {
         alert('Flashlight support nahi hai.');
       }
     }
 
     function closeParentScanner() {
-      const overlay = document.getElementById('camOverlay');
-      resetTorchUi();
       const old = parentScanner;
       parentScanner = null;
       isParentScanning = false;
-      overlay.style.display = 'none';
+      resetTorchUi();
+      document.getElementById('camOverlay').style.display = 'none';
       if (old) {
         old.stop().catch(() => {}).finally(() => { old.clear().catch(() => {}); });
       }
@@ -312,22 +315,11 @@
       const firebaseConfig = { databaseURL: "https://shopwalkie-fc430-default-rtdb.asia-southeast1.firebasedatabase.app" };
       if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
       db = firebase.database();
-    } catch (e) {
-      console.warn('Firebase init error:', e);
-    }
+    } catch (e) {}
 
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
-
-    const pttBtn = document.getElementById('pttBtn');
-    const statusDot = document.getElementById('statusDot');
-    const statusText = document.getElementById('statusText');
-    const onlineListEl = document.getElementById('onlineList');
-    const setupModal = document.getElementById('setupModal');
-    const audioContainer = document.getElementById('audioContainer');
-    const userNameInput = document.getElementById('userName');
-    const roomNameInput = document.getElementById('roomName');
 
     let localStream = null, peer = null, myPeerId = null, currentRoom = null;
     let activeCalls = {}, currentRoomUsers = {};
@@ -544,16 +536,22 @@
       });
     }
 
-    function handleTapJoinOrTalk() {
+    statusBadge.addEventListener('click', openSetup);
+    connectBtn.addEventListener('click', saveAndJoin);
+    forgetBtn.addEventListener('click', forgetSession);
+    closeSetupBtn.addEventListener('click', closeSetup);
+    torchBtn.addEventListener('click', toggleTorch);
+    closeCamBtn.addEventListener('click', closeParentScanner);
+
+    pttBtn.addEventListener('click', () => {
       resumeAllAudio();
       if (!isConnected) {
         const saved = getSavedSession();
         if (saved) joinShopChannel(saved.name, saved.room);
         else openSetup();
       }
-    }
+    });
 
-    pttBtn.addEventListener('click', handleTapJoinOrTalk);
     pttBtn.addEventListener('pointerdown', (e) => {
       if (!isConnected) return;
       e.preventDefault();
@@ -569,6 +567,4 @@
     function stopTalking() {
       if (!isConnected) return;
       if (localStream && localStream.getAudioTracks()[0]) {
-        localStream.getAudioTracks()[0].enabled = false;
-        if (pttBtn.classList.contains('talking')) playBeep(600, 0.05);
-        ptt
+        localStream.getAudioTr
