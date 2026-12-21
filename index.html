@@ -51,6 +51,7 @@
       flex-direction: column;
       align-items: center;
       z-index: 9999;
+      pointer-events: auto;
     }
 
     #statusBadge {
@@ -169,7 +170,7 @@
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Join Radio</span>
     </div>
-    <button id="pttBtn" class="offline">TAP TO<br>JOIN</button>
+    <button id="pttBtn" class="offline" onclick="handlePttClick()">TAP TO<br>JOIN</button>
   </div>
 
   <div id="setupModal">
@@ -198,10 +199,8 @@
     const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec";
 
     let parentScanner = null, isParentScanning = false, torchOn = false;
-    let isScannerBusy = false;
 
     window.addEventListener('message', (event) => {
-      resetInactivityTimer();
       const d = event && event.data;
       if (d === 'OPEN_CAMERA_SCANNER' || (d && d.type === 'OPEN_CAMERA_SCANNER')) openParentScanner();
     });
@@ -227,23 +226,21 @@
     }
 
     async function openParentScanner() {
-      if (isScannerBusy) return;
-      isScannerBusy = true;
-
       const overlay = document.getElementById('camOverlay');
       overlay.style.display = 'flex';
       resetTorchUi();
-      resetInactivityTimer();
 
       if (typeof Html5Qrcode === 'undefined') {
         alert('Scanner library load nahi hui.');
-        isScannerBusy = false;
         closeParentScanner();
         return;
       }
 
-      if (parentScanner) {
+      if (parentScanner && isParentScanning) {
         try { await parentScanner.stop(); } catch (e) {}
+        isParentScanning = false;
+      }
+      if (parentScanner) {
         try { await parentScanner.clear(); } catch (e) {}
         parentScanner = null;
       }
@@ -251,29 +248,27 @@
       parentScanner = new Html5Qrcode("camReader");
       isParentScanning = true;
 
-      parentScanner.start(
-        { facingMode: "environment" },
-        { fps: 20, qrbox: { width: 290, height: 145 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
-        (decodedText) => {
-          const cleanCode = String(decodedText || '').trim();
-          if (!cleanCode) return;
-          closeParentScanner();
-          sendSkuToFrame(cleanCode);
-          resetInactivityTimer();
-        },
-        () => {}
-      ).catch((err) => {
+      try {
+        await parentScanner.start(
+          { facingMode: "environment" },
+          { fps: 20, qrbox: { width: 290, height: 145 }, experimentalFeatures: { useBarCodeDetectorIfSupported: true } },
+          (decodedText) => {
+            const cleanCode = String(decodedText || '').trim();
+            if (!cleanCode) return;
+            closeParentScanner();
+            sendSkuToFrame(cleanCode);
+          },
+          () => {}
+        );
+      } catch (err) {
+        isParentScanning = false;
         alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied'));
-        isScannerBusy = false;
         closeParentScanner();
-      }).finally(() => {
-        isScannerBusy = false;
-      });
+      }
     }
 
     async function toggleTorch() {
       if (!parentScanner || !isParentScanning) return;
-      resetInactivityTimer();
       const btn = document.getElementById('torchBtn');
       const next = !torchOn;
       try {
@@ -292,15 +287,11 @@
       if (parentScanner && isParentScanning) {
         parentScanner.stop().finally(() => {
           isParentScanning = false;
-          isScannerBusy = false;
           overlay.style.display = 'none';
-          resetInactivityTimer();
         });
       } else {
         isParentScanning = false;
-        isScannerBusy = false;
         overlay.style.display = 'none';
-        resetInactivityTimer();
       }
     }
 
@@ -311,7 +302,6 @@
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
-    const IDLE_FRAME_REFRESH_MS = 60 * 1000;
 
     const pttBtn = document.getElementById('pttBtn');
     const statusDot = document.getElementById('statusDot');
@@ -326,47 +316,6 @@
     let activeCalls = {}, currentRoomUsers = {};
     let isConnected = false, isConnecting = false;
     let wakeLock = null, roomListenerRef = null, heartbeatTimer = null;
-    let idleTimer = null;
-
-    function isIncomingAudioPlaying() {
-      const audios = audioContainer.querySelectorAll('audio');
-      for (let i = 0; i < audios.length; i++) {
-        const a = audios[i];
-        if (a.srcObject && !a.paused && !a.ended && a.readyState > 2) return true;
-      }
-      return false;
-    }
-
-    function isBusyForRefresh() {
-      return (
-        isParentScanning ||
-        isScannerBusy ||
-        setupModal.style.display === 'flex' ||
-        pttBtn.classList.contains('talking') ||
-        isIncomingAudioPlaying()
-      );
-    }
-
-    function resetInactivityTimer() {
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (isBusyForRefresh()) {
-          resetInactivityTimer();
-          return;
-        }
-        const frame = document.getElementById('skuFrame');
-        if (frame) {
-          frame.src = APPS_SCRIPT_URL + "?t=" + Date.now();
-        }
-        const saved = getSavedSession();
-        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
-          joinShopChannel(saved.name, saved.room);
-        } else {
-          syncPeerCalls();
-        }
-        resetInactivityTimer();
-      }, IDLE_FRAME_REFRESH_MS);
-    }
 
     function getDeviceId() {
       let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -374,8 +323,8 @@
       return id;
     }
 
-    function openSetup() { setupModal.style.display = 'flex'; resetInactivityTimer(); }
-    function closeSetup() { setupModal.style.display = 'none'; resetInactivityTimer(); }
+    function openSetup() { setupModal.style.display = 'flex'; }
+    function closeSetup() { setupModal.style.display = 'none'; }
     function saveSession(name, room) { localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, room, expiresAt: Date.now() + FIFTEEN_DAYS_MS })); }
     function getSavedSession() {
       try { const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return (!d || !d.expiresAt || Date.now() > d.expiresAt) ? null : d; } catch (e) { return null; }
@@ -409,7 +358,6 @@
       pttBtn.className = 'offline';
       pttBtn.innerHTML = 'TAP TO<br>JOIN';
       onlineListEl.textContent = 'Session cleared.';
-      resetInactivityTimer();
     }
 
     async function keepScreenAwake() {
@@ -432,7 +380,6 @@
       if (currentRoom && currentRoom !== room && myPeerId) db.ref('rooms/' + currentRoom + '/' + myPeerId).remove();
       saveSession(name, room);
       joinShopChannel(name, room);
-      resetInactivityTimer();
     }
 
     async function ensureMic() {
@@ -571,9 +518,59 @@
       });
     }
 
-    function startTalking(e) {
-      e.preventDefault();
-      resetInactivityTimer();
-      resumeAllAudio();
+    function handlePttClick() {
       if (!isConnected) {
-        const saved = getSave
+        const saved = getSavedSession();
+        if (saved) joinShopChannel(saved.name, saved.room);
+        else openSetup();
+      }
+    }
+
+    function startTalking(e) {
+      resumeAllAudio();
+      if (!isConnected) return;
+      if (e) e.preventDefault();
+      if (localStream && localStream.getAudioTracks()[0]) {
+        playBeep(900, 0.05);
+        localStream.getAudioTracks()[0].enabled = true;
+        pttBtn.classList.add('talking');
+        pttBtn.innerHTML = 'LIVE...';
+      }
+    }
+
+    function stopTalking(e) {
+      if (!isConnected) return;
+      if (e) e.preventDefault();
+      if (localStream && localStream.getAudioTracks()[0]) {
+        localStream.getAudioTracks()[0].enabled = false;
+        if (pttBtn.classList.contains('talking')) playBeep(600, 0.05);
+        pttBtn.classList.remove('talking');
+        pttBtn.innerHTML = 'HOLD<br>TALK';
+      }
+    }
+
+    pttBtn.addEventListener('pointerdown', startTalking);
+    pttBtn.addEventListener('pointerup', stopTalking);
+    pttBtn.addEventListener('pointercancel', stopTalking);
+    pttBtn.addEventListener('pointerleave', stopTalking);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resumeAllAudio();
+        keepScreenAwake();
+        const saved = getSavedSession();
+        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
+          joinShopChannel(saved.name, saved.room);
+        } else {
+          syncPeerCalls();
+        }
+      }
+    });
+
+    window.addEventListener('online', () => {
+      const saved = getSavedSession();
+      if (saved) joinShopChannel(saved.name, saved.room);
+    });
+
+    window.addEventListener('load', () => {
+      const saved = 
