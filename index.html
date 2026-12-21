@@ -35,7 +35,7 @@
       pointer-events: none;
     }
 
-    /* Full-height transparent iframe (no mask cut) */
+    /* Full-height transparent iframe */
     #skuFrame {
       position: fixed;
       inset: 0;
@@ -46,6 +46,26 @@
       background: transparent;
       z-index: 1;
     }
+
+    /* Direct Scan fallback button (bypasses iframe postMessage) */
+    #camFab {
+      position: fixed;
+      bottom: 205px;
+      left: 36%;
+      transform: translateX(-50%);
+      z-index: 9999;
+      padding: 10px 16px;
+      border-radius: 999px;
+      border: 2px solid #ffffff;
+      background: #059669;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    #camFab:active { transform: translateX(-50%) scale(0.95); }
 
     /* Floating Walkie-Talkie Button (aligned with panda's pointing hand) */
     #fabContainer {
@@ -211,6 +231,8 @@
 
   <iframe id="skuFrame" src="https://script.google.com/macros/s/AKfycbzwAPfGPQp6pDmp_i0SIW8ZUmjwVyhgiV8R0T0jECV3UWn01US4seJMGqCKwr6sjZNb/exec" allow="camera; microphone"></iframe>
 
+  <button id="camFab" onclick="openParentScanner()">Scan</button>
+
   <!-- Floating Walkie-Talkie Controls -->
   <div id="fabContainer">
     <div id="statusBadge" onclick="openSetup()">
@@ -254,7 +276,8 @@
     let torchOn = false;
 
     window.addEventListener('message', (event) => {
-      if (event.data && event.data.type === 'OPEN_CAMERA_SCANNER') {
+      const data = event && event.data;
+      if (data === 'OPEN_CAMERA_SCANNER' || (data && typeof data === 'object' && data.type === 'OPEN_CAMERA_SCANNER')) {
         openParentScanner();
       }
     });
@@ -271,15 +294,29 @@
       overlay.style.display = 'flex';
       resetTorchUi();
 
+      if (typeof Html5Qrcode === 'undefined') {
+        alert('Scanner library failed to load. Check internet/CDN.');
+        closeParentScanner();
+        return;
+      }
+
       if (!parentScanner) {
         parentScanner = new Html5Qrcode("camReader");
       }
+
       isParentScanning = true;
+      const config = {
+        fps: 15,
+        qrbox: { width: 280, height: 140 },
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+      };
+
       parentScanner.start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 250, height: 120 } },
+        config,
         (decodedText) => {
-          const cleanCode = decodedText.trim();
+          const cleanCode = String(decodedText || '').trim();
+          if (!cleanCode) return;
           closeParentScanner();
           const frame = document.getElementById('skuFrame');
           if (frame) {
@@ -287,8 +324,8 @@
           }
         },
         () => {}
-      ).catch(() => {
-        alert('Camera permission denied. Allow Camera access in Chrome site settings.');
+      ).catch((err) => {
+        alert('Camera error: ' + (err && err.message ? err.message : 'Permission denied or blocked.'));
         closeParentScanner();
       });
     }
@@ -605,39 +642,4 @@
 
       call.on('stream', (remoteStream) => {
         if (!currentRoomUsers[call.peer]) return;
-        let audioEl = document.getElementById('audio-' + call.peer);
-        if (!audioEl) {
-          audioEl = document.createElement('audio');
-          audioEl.id = 'audio-' + call.peer;
-          audioEl.autoplay = true;
-          audioEl.playsInline = true;
-          audioContainer.appendChild(audioEl);
-        }
-        audioEl.srcObject = remoteStream;
-        audioEl.play().catch(() => {});
-      });
-
-      call.on('close', () => {
-        delete activeCalls[call.peer];
-        const el = document.getElementById('audio-' + call.peer);
-        if (el) el.remove();
-      });
-
-      call.on('error', () => {
-        delete activeCalls[call.peer];
-      });
-    }
-
-    function startTalking(e) {
-      e.preventDefault();
-      resumeAllAudio();
-      if (!isConnected) {
-        const saved = getSavedSession();
-        if (saved) joinShopChannel(saved.name, saved.room);
-        else openSetup();
-        return;
-      }
-      if (localStream && localStream.getAudioTracks()[0]) {
-        playBeep(900, 0.06);
-        localStream.getAudioTracks()[0].enabled = true;
-        pttBtn.classList.add('talking
+        let audioEl = document.getElementById('aud
