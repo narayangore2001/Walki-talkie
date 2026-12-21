@@ -316,7 +316,7 @@
     const STORAGE_KEY = 'shopWalkieSession_v1';
     const DEVICE_ID_KEY = 'shopWalkieDeviceId_v1';
     const FIFTEEN_DAYS_MS = 15 * 24 * 60 * 60 * 1000;
-    const IDLE_FRAME_REFRESH_MS = 60 * 1000;
+    const IDLE_REFRESH_MS = 60 * 1000;
 
     const pttBtn = document.getElementById('pttBtn');
     const statusDot = document.getElementById('statusDot');
@@ -331,7 +331,7 @@
     let activeCalls = {}, currentRoomUsers = {};
     let isConnected = false, isConnecting = false;
     let wakeLock = null, roomListenerRef = null, heartbeatTimer = null;
-    let idleTimer = null;
+    let idleTimer = null, isReloading = false, useFallbackPeerId = false;
 
     function isIncomingAudioPlaying() {
       const audios = audioContainer.querySelectorAll('audio');
@@ -353,28 +353,46 @@
 
     function resetInactivityTimer() {
       if (idleTimer) clearTimeout(idleTimer);
+      if (isReloading) return;
       idleTimer = setTimeout(() => {
         if (isBusyForRefresh()) {
           resetInactivityTimer();
           return;
         }
-        const frame = document.getElementById('skuFrame');
-        if (frame) {
-          frame.src = APPS_SCRIPT_URL + "?t=" + Date.now();
-        }
-        const saved = getSavedSession();
-        if (saved && (!peer || peer.destroyed || peer.disconnected)) {
-          joinShopChannel(saved.name, saved.room);
-        } else {
-          syncPeerCalls();
-        }
-        resetInactivityTimer();
-      }, IDLE_FRAME_REFRESH_MS);
+        performSafeReload();
+      }, IDLE_REFRESH_MS);
+    }
+
+    function performSafeReload() {
+      if (isReloading) return;
+      isReloading = true;
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      if (roomListenerRef) { roomListenerRef.off(); roomListenerRef = null; }
+      cleanupCalls();
+      if (db && currentRoom && myPeerId) {
+        try { db.ref('rooms/' + currentRoom + '/' + myPeerId).remove(); } catch (e) {}
+      }
+      if (peer) {
+        try { peer.destroy(); } catch (e) {}
+        peer = null;
+      }
+      const finishReload = () => location.reload();
+      if (parentScanner && isParentScanning) {
+        parentScanner.stop().finally(finishReload);
+      } else {
+        finishReload();
+      }
     }
 
     function getDeviceId() {
+      if (useFallbackPeerId) {
+        return 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      }
       let id = localStorage.getItem(DEVICE_ID_KEY);
-      if (!id) { id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(DEVICE_ID_KEY, id); }
+      if (!id) {
+        id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
       return id;
     }
 
@@ -532,7 +550,12 @@
 
       peer.on('error', (err) => {
         isConnecting = false;
-        if (err && (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error')) {
+        if (err && err.type === 'unavailable-id') {
+          useFallbackPeerId = true;
+          setTimeout(() => joinShopChannel(name, normalizedRoom), 800);
+          return;
+        }
+        if (err && (err.type === 'network' || err.type === 'server-error')) {
           setTimeout(() => joinShopChannel(name, normalizedRoom), 2000);
         }
       });
@@ -553,24 +576,4 @@
             currentRoomUsers = snap.val() || {};
             const ids = Object.keys(currentRoomUsers);
             const names = ids.map(pid => currentRoomUsers[pid].name).join(', ');
-            statusText.textContent = `${ids.length} online`;
-            onlineListEl.textContent = `Channel: ${normalizedRoom} | Online (${ids.length}): ${names}`;
-            syncPeerCalls();
-          });
-        }
-
-        statusDot.classList.add('online');
-        pttBtn.classList.remove('offline');
-        pttBtn.classList.add('ready');
-        pttBtn.innerHTML = 'HOLD<br>TALK';
-
-        startHeartbeat(name, normalizedRoom);
-      });
-    }
-
-    function attachCallAudio(call) {
-      if (activeCalls[call.peer]) { try { activeCalls[call.peer].close(); } catch (e) {} }
-      activeCalls[call.peer] = call;
-      call.on('stream', (remoteStream) => {
-        if (!currentRoomUsers[call.peer]) return;
-        let audioEl = document.getElementById(
+            statusText.textContent = `${id
